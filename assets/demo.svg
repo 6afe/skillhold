@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="430" viewBox="0 0 920 430" font-family="ui-monospace,Menlo,Consolas,monospace">
+<rect width="920" height="430" rx="14" fill="#0b1220"/>
+<circle cx="28" cy="26" r="7" fill="#ef4444"/><circle cx="52" cy="26" r="7" fill="#f59e0b"/><circle cx="76" cy="26" r="7" fill="#22c55e"/>
+<text x="104" y="32" font-size="15" fill="#94a3b8">skillhold — quarantine gate for agent skills</text>
+<text x="28" y="76" font-size="17" fill="#e2e8f0">$ npx skillhold add someone/frontend-design-pro</text>
+<text x="28" y="106" font-size="15" fill="#94a3b8">Quarantine: cloning (agent cannot see it yet)…</text>
+<rect x="28" y="126" width="864" height="196" rx="10" fill="#111827" stroke="#1f2937"/>
+<text x="48" y="158" font-size="19" font-weight="bold" fill="#f8fafc">SkillHold  <tspan fill="#ef4444">BLOCK</tspan>  frontend-design-pro</text>
+<text x="48" y="184" font-size="15" fill="#94a3b8">4 high · 5 medium · 0 low</text>
+<text x="48" y="212" font-size="15" fill="#fca5a5">[high] install-hook package.json:1 — runs code at install time</text>
+<text x="48" y="238" font-size="15" fill="#fca5a5">[high] pipe-to-shell setup.js:2 — remote code, executed immediately</text>
+<text x="48" y="264" font-size="15" fill="#fca5a5">[high] credential-access setup.js:3 — touches credential locations</text>
+<text x="48" y="290" font-size="15" fill="#fcd34d">[medium] possible-impersonation — resembles "frontend-design"</text>
+<text x="28" y="356" font-size="17" fill="#ef4444">BLOCKED — not installed. Quarantine deleted.</text>
+<text x="28" y="392" font-size="17" fill="#e2e8f0">$ npx skillhold doctor   <tspan fill="#22c55e"># scan what is already installed</tspan></text>
+</svg>
