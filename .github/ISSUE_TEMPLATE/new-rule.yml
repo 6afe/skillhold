@@ -1,0 +1,7 @@
+name: New detection rule
+description: A malicious shape SkillHold misses
+body:
+  - type: textarea
+    id: shape
+    attributes: {label: Describe the shape (no live malware)}
+    validations: {required: true}
