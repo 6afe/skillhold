@@ -1,0 +1,46 @@
+{
+  "author": "6afe",
+  "bin": {
+    "skillhold": "bin/skillhold.js",
+    "skillhold-mcp": "src/mcp.js"
+  },
+  "bugs": {
+    "url": "https://github.com/6afe/skillhold/issues"
+  },
+  "description": "Hold agent skills in quarantine until they pass inspection: pre-install identity + content scan for Claude/Codex/OpenCode skills and MCP servers, with hash-pinned installs.",
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin",
+    "src",
+    "skills",
+    "action.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "homepage": "https://github.com/6afe/skillhold#readme",
+  "keywords": [
+    "agent-skills",
+    "claude-code",
+    "codex",
+    "mcp",
+    "security",
+    "scanner",
+    "supply-chain",
+    "ai-agents",
+    "skills",
+    "quarantine"
+  ],
+  "license": "MIT",
+  "main": "src/scan.js",
+  "name": "skillhold",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/6afe/skillhold.git"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "version": "1.2.0"
+}
