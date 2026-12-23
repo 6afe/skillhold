@@ -1,0 +1,42 @@
+{
+  "name": "skillhold",
+  "displayName": "SkillHold",
+  "description": "Scan agent skills and MCP folders before installing them: PASS, REVIEW, or BLOCK.",
+  "version": "1.2.0",
+  "publisher": "6afe",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/6afe/skillhold"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "activationEvents": [],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "skillhold.scanFolder",
+        "title": "SkillHold: Scan Folder"
+      },
+      {
+        "command": "skillhold.doctor",
+        "title": "SkillHold: Doctor (scan installed skills)"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "skillhold.scanFolder",
+          "when": "explorerResourceIsFolder",
+          "group": "navigation"
+        }
+      ]
+    }
+  }
+}
