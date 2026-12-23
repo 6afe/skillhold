@@ -1,6 +1,6 @@
 # 🛡️ SkillHold
 
-**Hold agent skills in quarantine until they pass inspection.**
+**Held until vetted.** Hold agent skills in quarantine until they pass inspection.
 
 Agent skills and MCP servers run with your permissions, read your files, and follow instructions you never see. Directories grew faster than their review: impersonated names, install-time scripts, and credential stealers have shipped as "skills". SkillHold is the missing front door — a zero-dependency, local, deterministic gate that inspects a skill **before** your agent can see it, and only installs the exact bytes it scanned.
 
@@ -25,7 +25,7 @@ SkillHold  BLOCK  frontend-design-pro
 [medium] possible-impersonation — Name resembles popular skill "frontend-design"
 ```
 
-Exit codes: `0` PASS · `1` REVIEW · `2` BLOCK · `3` error. `--json` for machines, `--html report.html` for humans, `--badge` for your README.
+Exit codes: `0` PASS · `1` REVIEW · `2` BLOCK · `3` error. `--json` for machines, `--html report.html` for humans, `--sarif report.sarif` for GitHub code scanning, `--badge` for your README. `skillhold rules` lists every detection rule.
 
 ## How `add` works
 
@@ -79,7 +79,7 @@ Exposes one tool, `skillhold_scan`, so your agent can check a skill before recom
 ## Development
 
 ```bash
-npm test        # 15 tests incl. 102-case adversarial corpus, zero dependencies, Node >= 18
+npm test        # 17 tests incl. 102-case adversarial corpus, zero dependencies, Node >= 18
 ```
 
 Rules are small and readable in `src/scan.js`. New rule, new popular-skill name, new client directory — all are good first contributions. See [CONTRIBUTING.md](CONTRIBUTING.md).
