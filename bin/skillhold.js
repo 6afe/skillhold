@@ -2,13 +2,13 @@
 "use strict";
 const fs=require("fs"),path=require("path"),os=require("os");
 const {execFileSync}=require("child_process");
-const {scan,hashTree}=require("../src/scan");
-const {card,html,badge}=require("../src/report");
+const {scan,hashTree,RULES}=require("../src/scan");
+const {card,html,badge,sarif}=require("../src/report");
 const VERSION=require("../package.json").version;
 const HELP=`SkillHold ${VERSION} — hold agent skills in quarantine until they pass inspection.
 
 Usage:
-  skillhold scan <path> [--json] [--html <file>] [--badge]
+  skillhold scan <path> [--json] [--html <file>] [--sarif <file>] [--badge]
   skillhold doctor [dir ...] [--json] [--html <file>]
       Scan already-installed skills. Default dirs: ~/.claude/skills,
       ~/.codex/skills, ~/.config/opencode/skills, ./.claude/skills
@@ -17,6 +17,7 @@ Usage:
       install the exact scanned bytes (pinned by sha256 in skillhold.lock.json).
       BLOCK refuses. REVIEW needs --force.
   skillhold verify [dir]     Re-hash installed skills against skillhold.lock.json
+  skillhold rules            List every detection rule
   skillhold --help | --version
 
 Exit codes: 0 PASS, 1 REVIEW, 2 BLOCK, 3 usage/error.
@@ -25,6 +26,7 @@ function args(argv){const o={_:[]};for(let i=0;i<argv.length;i++){const a=argv[i
 function exitFor(reports){const v=reports.map(r=>r.verdict);return v.includes("BLOCK")?2:v.includes("REVIEW")?1:0;}
 function emit(reports,o){
   if(o.html)fs.writeFileSync(o.html,html(reports));
+  if(o.sarif)fs.writeFileSync(o.sarif,sarif(reports,VERSION));
   if(o.json)console.log(JSON.stringify(reports.length===1?reports[0]:reports,null,2));
   else{for(const r of reports)console.log(card(r)+"\n");if(o.html)console.log("HTML report: "+o.html);}
   if(o.badge)for(const r of reports)console.log(badge(r));
@@ -54,6 +56,7 @@ async function main(){
   const o=args(process.argv.slice(2));const cmd=o._[0];
   if(o.help||!cmd){console.log(HELP);return;}
   if(o.version||cmd==="--version"){console.log(VERSION);return;}
+  if(cmd==="rules"){for(const [sev,id,,why] of [...new Map(RULES.map(r=>[r[1],r])).values()])console.log(`${id}\t${sev}\t${why}`);return;}
   if(cmd==="scan"){
     const target=o._[1];if(!target){console.error(HELP);process.exitCode=3;return;}
     emit([scan(target)],o);return;
