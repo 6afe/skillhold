@@ -1,0 +1,28 @@
+name: SkillHold
+description: Scan an agent skill / MCP folder before anyone installs it. Fails on BLOCK.
+author: 6afe
+branding:
+  icon: shield
+  color: green
+inputs:
+  path:
+    description: Path to the skill folder to scan
+    required: false
+    default: .
+  fail-on:
+    description: "Verdict that fails the job: block or review"
+    required: false
+    default: block
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set +e
+        node "${{ github.action_path }}/bin/skillhold.js" scan "${{ inputs.path }}" --json > skillhold-report.json
+        code=$?
+        node "${{ github.action_path }}/bin/skillhold.js" scan "${{ inputs.path }}"
+        echo "SkillHold exit code: $code" >> "$GITHUB_STEP_SUMMARY"
+        if [ "${{ inputs.fail-on }}" = "review" ] && [ "$code" -ge 1 ]; then exit 1; fi
+        if [ "$code" -ge 2 ]; then exit 1; fi
+        exit 0
