@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 — 2026-12-23
+- SARIF 2.1.0 output (`--sarif <file>`) for GitHub code scanning.
+- `skillhold rules` lists every detection rule with severity.
+- Identity line: **Held until vetted.**
+
 ## 1.1.0 — 2026-12-23
 - Adversarial synthetic corpus: 102 malicious shapes across languages
   (JS/TS, Python, shell, PowerShell, Ruby, PHP, Perl, Lua, Go, Rust, Java,
