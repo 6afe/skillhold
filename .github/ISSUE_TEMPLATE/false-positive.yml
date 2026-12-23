@@ -1,0 +1,10 @@
+name: False positive
+description: SkillHold flagged something safe
+body:
+  - type: textarea
+    id: fixture
+    attributes: {label: Smallest reproducing folder or snippet}
+    validations: {required: true}
+  - type: textarea
+    id: why
+    attributes: {label: Why is it safe?}
