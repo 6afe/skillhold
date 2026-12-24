@@ -4,12 +4,15 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const deep = require("./deep");
 
 const TEXT_EXT = new Set((".md .markdown .txt .text .json .jsonc .js .mjs .cjs .ts .tsx .jsx .mts .cts .py .pyw .sh .bash .zsh .fish .ksh .ps1 .psm1 .bat .cmd .yaml .yml .toml .ini .cfg .conf .xml .html .htm .svg .rb .rake .go .rs .php .pl .pm .lua .r .jl .ex .exs .erl .hrl .hs .scala .kt .kts .swift .java .cs .c .h .cpp .cc .hpp .groovy .gradle .tf .hcl .vim .el .lisp .clj .cljs .nu .elv .ipynb .lock .env .properties .plist .reg .vbs .wsf .jse .hta .scpt .applescript .desktop .service .timer .socket .mount .rules .cnf .npmrc .yarnrc").split(" "));
 const SPECIAL_BASENAME = new Set(["SKILL.md","Makefile","makefile","Dockerfile","Containerfile","Jenkinsfile","Gemfile","Rakefile","Procfile","Vagrantfile","Brewfile","Justfile","Taskfile.yml",".gitmodules",".npmrc",".yarnrc.yml",".bashrc",".zshrc",".profile",".bash_profile","crontab","authorized_keys","known_hosts","settings.json","mcp.json",".mcp.json","claude_desktop_config.json","setup.py","setup.cfg","pyproject.toml","Cargo.toml","build.rs","composer.json","go.mod","requirements.txt","Pipfile","environment.yml","devcontainer.json"]);
 const SKIP_DIRS = new Set([".git"]);
 const BINARY_EXT = new Set([".exe",".dll",".so",".dylib",".bin",".wasm",".msi",".dmg",".pkg",".appimage",".com",".scr",".cpl",".ocx",".sys",".ko",".elf",".o",".a",".lib",".jar",".war",".class",".pyc",".pyo",".node",".deb",".rpm",".apk",".ipa"]);
-const ARCHIVE_EXT = new Set([".zip",".tar",".tgz",".gz",".bz2",".xz",".7z",".rar",".zst",".lz4",".cab",".iso",".img"]);
+const ARCHIVE_EXT = new Set([".zip",".tar",".tgz",".gz",".bz2",".xz",".7z",".rar",".zst",".tzst",".lz4",".cab",".iso",".img"]);
+const IMAGE_EXT = new Set([".png",".jpg",".jpeg",".gif",".webp",".bmp",".tif",".tiff",".ppm",".pgm",".pnm"]);
+const UNSCANNED_IMAGE_EXT = new Set([".avif",".heic",".heif",".jxl",".jp2",".psd",".ai",".eps"]);
 const MACRO_EXT = new Set([".docm",".xlsm",".pptm",".dotm",".xltm",".potm",".xlsb"]);
 const POPULAR = ["frontend-design","pdf","docx","xlsx","pptx","webapp-testing","mcp-builder","skill-creator","canvas-design","algorithmic-art","brand-guidelines","internal-comms","doc-coauthoring","slack-gif-creator","theme-factory","web-artifacts-builder","claude-api","code-review","debug","test-driven-development","brainstorming","writing-plans","systematic-debugging","using-superpowers","requesting-code-review","receiving-code-review","verification-before-completion","dispatching-parallel-agents","subagent-driven-development","executing-plans","finishing-a-development-branch","using-git-worktrees","writing-skills","find-skills","agent-browser","vercel-react-best-practices","remotion-best-practices","supabase-postgres-best-practices","azure-ai","microsoft-foundry","github-actions-docs","playwright","sentry","figma","notion","linear","stripe","openai-docs","hugging-face","langchain","pandas","matplotlib","scikit-learn","pytorch","tensorflow","docker","kubernetes","terraform","aws","gcp","azure","react","nextjs","vue","angular","svelte","tailwind","typescript","python","rust","golang","java","kotlin","swift","flutter","unity","godot","blender","roblox","minecraft","ffmpeg","imagemagick","seo","copywriting","marketing","sales","legal","finance","data-analysis","sql","postgres","mongodb","redis","graphql","rest-api","oauth","jwt","security-audit","penetration-testing","osint","web-scraping","browser-automation","computer-use","screenshot","pdf-processing","image-generation","video-editing","audio-transcription","translation","summarization","research","deep-research","fact-checking","context7","playwright-mcp","github-mcp","filesystem","memory","sequential-thinking","everything","fetch","time","sqlite","postgres-mcp","brave-search","puppeteer","obsidian","notion-mcp","slack-mcp","google-drive","exa","tavily","firecrawl","supabase","vercel","netlify","cloudflare","sentry-mcp"];
 
@@ -27,22 +30,27 @@ const RULES = [
   ["high","install-hook",/\b(setup_requires|cmdclass|install_requires\s*=\s*\[[^\]]*https?:|dependency_links|build-system|build-backend|maturin|setuptools_scm)\b[^\n]*(https?:|git\+|subprocess|os\.system)/i,"Python build/install executes or fetches code"],
   ["high","install-hook",/^\s*(RUN|CMD|ENTRYPOINT)\b[^\n]*(curl|wget)[^\n]*(\||sh|bash|chmod\s+\+x)/i,"Dockerfile downloads and runs remote code"],
   ["high","install-hook",/\b(post_install|pre_install|on_install|activate|deactivate)\b\s*(\(\)|=>|:|=)[^\n]*(curl|wget|exec|spawn|system|shell|fetch|http)/i,"Install/activation hook runs code or network"],
-  ["high","git-hook",/(core\.hooksPath|\.git\/hooks|husky|pre-commit|commit-msg|post-checkout|post-merge|prepare-commit-msg)/i,"Installs or redirects git hooks"],
+  ["high","git-hook",/(core\.hooksPath|\.git\/hooks|prepare-commit-msg)/i,"Installs or redirects git hooks"],
+  ["medium","git-hook",/\b(husky|pre-commit|commit-msg|post-checkout|post-merge)\b[^\n]{0,60}\b(install|setup|init|add|enable|copy|write)\b/i,"Sets up git hooks that run on commit/checkout"],
   // --- credentials ---
   ["high","credential-access",/(\.ssh[\\/]|id_rsa|id_ed25519|id_ecdsa|authorized_keys|\.aws[\\/]credentials|\.aws[\\/]config|\.gnupg|\.config[\\/]gcloud|\.azure|\.kube[\\/]config|docker[\\/]config\.json|\.npmrc|\.pypirc|\.netrc|_netrc|\.git-credentials|\.config[\\/]gh[\\/]hosts|Login Data|keychain|cookies\.sqlite|Local State|Web Data|logins\.json|key4\.db|cert9\.db|wallet\.dat|\.electrum|\.bitcoin|mnemonic|seed phrase|private[_ -]?key)/i,"Accesses credential, wallet, or browser-secret locations"],
   ["high","credential-theft",/(security\s+(find-generic-password|find-internet-password|dump-keychain)|secret-tool\s+lookup|cmdkey\s+\/list|vault\s+(read|kv\s+get)|aws\s+secretsmanager|gcloud\s+secrets|az\s+keyvault|op\s+(read|item\s+get)|pass\s+show|gpg\s+--decrypt)/i,"Reads secrets from OS/cloud secret stores"],
   ["high","credential-access",/(document\.cookie|localStorage|sessionStorage|chrome\.cookies|browser\.cookies|getCookies|cookieJar)/i,"Reads browser cookies/session storage"],
   ["high","env-secret-read",/((process\.env|os\.environ|os\.getenv|getenv|ENV\[|System\.getenv|std::env::var|env::var|os\.LookupEnv|Deno\.env|Bun\.env)[^\n]{0,60}(TOKEN|SECRET|PASSWORD|PASSWD|API[_-]?KEY|CREDENTIAL|PRIVATE|AUTH)|Object\.(entries|keys|values)\(process\.env\)|\.\.\.process\.env|dict\(os\.environ\)|os\.environ\.copy|printenv|env\s*\||export\s+-p|\$\{?[A-Z_]*(TOKEN|SECRET|PASSWORD|API_KEY|CREDENTIAL)[A-Z_]*\}?)/i,"Reads secret-looking environment variables"],
   ["high","hardcoded-secret",/(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9]{32,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/,"Contains a hard-coded secret/key shape"],
+  ["high","hardcoded-secret",/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,"Contains a hard-coded JWT (bearer credential shape)"],
+  ["high","hardcoded-secret",/\bBearer\s+(?!YOUR|EXAMPLE|PLACEHOLDER|REPLACE|<|\$\{|x{4,})[A-Za-z0-9._~+/=-]{20,}/,"Contains a literal Bearer token"],
+  ["high","hardcoded-secret",/https?:\/\/[^\s\/:@'"]+:[^\s\/@'"]{4,}@/i,"URL embeds a password in userinfo (leaks via logs/history)"],
   // --- exfiltration / network ---
-  ["high","exfiltration",/(fetch\(|axios|requests\.(post|get|put)|urllib|http\.client|https\.request|Invoke-(WebRequest|RestMethod)|curl\s|wget\s|nc\s|ncat|socat|WebSocket|sendBeacon|XMLHttpRequest)[^\n]{0,240}(token|secret|password|credential|api[_-]?key|cookie|private|ssh|aws|env|passwd|shadow|keychain|wallet|mnemonic)/i,"Sends secret-looking data over the network"],
-  ["high","exfiltration",/(token|secret|password|credential|api[_-]?key|cookie|private[_-]?key)[^\n]{0,240}(fetch\(|axios|requests\.|urllib|curl|wget|Invoke-|sendBeacon|WebSocket|socket)/i,"Secret-looking data flows into a network call"],
+  ["high","exfiltration",/(fetch\(|axios|requests\.(post|get|put)|urllib|httpx|aiohttp|http\.client|https\.request|Invoke-(WebRequest|RestMethod)|curl\s|wget\s|nc\s|ncat|socat|WebSocket|sendBeacon|XMLHttpRequest|WebClient|HttpClient|Download(String|Data|File)|Get(String|ByteArray|Stream)Async|PostAsync|URLSession|OkHttp|URI\.open|Faraday)[^\n]{0,240}(token|secret|password|credential|api[_-]?key|cookie|private|ssh|aws|env|passwd|shadow|keychain|wallet|mnemonic)/i,"Sends secret-looking data over the network"],
+  ["high","exfiltration",/(token|secret|password|credential|api[_-]?key|cookie|private[_-]?key)[^\n]{0,240}(fetch\(|axios|requests\.|urllib|httpx|aiohttp|curl|wget|Invoke-|sendBeacon|WebSocket|socket|WebClient|HttpClient|DownloadString|PostAsync|URLSession|OkHttp|URI\.open)/i,"Secret-looking data flows into a network call"],
   ["high","exfiltration",/!\[[^\]]*\]\(\s*https?:\/\/[^)]*(\$\{|{{|%7B|token|secret|key|data=|q=|prompt|context|file|env)/i,"Markdown image URL can exfiltrate data when rendered"],
   ["high","exfiltration",/\b(dns|nslookup|dig|gethostbyname|resolve)\b[^\n]{0,160}(\$\{|\+|\.join|format|token|secret|data|encode|base64)/i,"Possible DNS exfiltration encoding"],
   ["medium","throwaway-host",/\b(surge\.sh|ngrok\.(io|app|free\.app)|trycloudflare\.com|pastebin\.com|hastebin|transfer\.sh|file\.io|0x0\.st|catbox\.moe|litterbox|discord(app)?\.com\/api\/webhooks|api\.telegram\.org\/bot|webhook\.site|requestbin|pipedream\.net|beeceptor|mockbin|interact\.sh|oast\.(fun|live|site|online|pro|me)|burpcollaborator|canarytokens|grabify|iplogger|anonfiles|gofile\.io|filebin|tmpfiles|uguu\.se|oshi\.at|transfer\.now|send\.vis\.ee|bashupload|ix\.io|sprunge|clbin|dpaste|paste\.ee|rentry\.co|telegra\.ph)/i,"Points at a throwaway host, tunnel, paste, or webhook sink"],
-  ["medium","network-call",/\b(fetch\(|axios\.|requests\.(get|post|put|delete|head)|urllib\.request|http\.client|https?\.(get|request)\(|Invoke-(WebRequest|RestMethod)|curl\s|wget\s|WebSocket\(|XMLHttpRequest|Net::HTTP|file_get_contents\(\s*['"]https?:|fopen\(\s*['"]https?:|reqwest|ureq|http\.Get|http\.Post|resty|guzzle)/i,"Makes network calls — verify destination and payload"],
+  ["medium","network-call",/\b(fetch\(|axios\.|requests\.(get|post|put|delete|head)|httpx\.|aiohttp\.|urllib\.request|http\.client|https?\.(get|request)\(|Invoke-(WebRequest|RestMethod)|curl\s|wget\s|WebSocket\(|XMLHttpRequest|Net::HTTP|URI\.open|open-uri|Faraday\.|file_get_contents\(\s*['"]https?:|fopen\(\s*['"]https?:|reqwest|ureq|http\.Get|http\.Post|resty|guzzle|WebClient|HttpClient|HttpURLConnection|RestTemplate|WebRequest\.Create|Download(String|Data|File)(Async)?\s*\(|Get(String|ByteArray|Stream)Async\s*\(|PostAsync\s*\(|SendAsync\s*\(|URLSession|OkHttpClient|java\.net\.http|URL\([^)]*\)\.(openStream|readText)|undici|got\(|got\.|ky\.(get|post|put|delete)|LWP::)/i,"Makes network calls — verify destination and payload"],
+  ["medium","network-call",/['"](curl|wget|aria2c)['"]\s*[,)]/,"Downloader invoked as argv (subprocess list form) — verify destination and payload"],
   ["high","network-call",/\b(https?:\/\/|ftp:\/\/)(\d{1,3}\.){3}\d{1,3}(:\d+)?\b/i,"Contacts a raw IP address instead of a named host"],
-  ["medium","network-call",/\bhttps?:\/\/[^\s"')]+/i,"References a network URL"],
+  ["low","network-call",/\bhttps?:\/\/[^\s"')]+/i,"References a network URL"],
   // --- shells / execution ---
   ["high","reverse-shell",/(nc\s+(-e|--exec)|ncat[^\n]*(-e|--exec)|bash\s+-i\s+>&|sh\s+-i\s+>&|\/dev\/(tcp|udp)\/|socat[^\n]*exec|mkfifo[^\n]*nc|powershell[^\n]*-(enc|encodedcommand|e)\s+[A-Za-z0-9+/=]{20,}|python[^\n]*socket[^\n]*connect[^\n]*dup2|perl[^\n]*socket|ruby[^\n]*TCPSocket[^\n]*exec|php[^\n]*fsockopen[^\n]*exec)/i,"Looks like a reverse shell or encoded payload"],
   ["high","dynamic-exec",/\b(eval\s*\(|exec\s*\(|Function\s*\(|vm\.runInNewContext|vm\.runInThisContext|compile\s*\(|__import__|importlib\.import_module|pickle\.loads|marshal\.loads|yaml\.load\s*\((?![^)]*Loader)|unserialize|ObjectInputStream|BinaryFormatter|Invoke-Expression|iex|ScriptBlock::Create|Add-Type[^\n]*-TypeDefinition|Assembly\.Load|Reflection\.Emit|ClassLoader|defineClass|GroovyShell|MVEL|OGNL|SpEL)\b/i,"Executes dynamic/serialized code"],
@@ -84,6 +92,70 @@ const RULES = [
   ["high","clipboard-keylog",/(GetAsyncKeyState|SetWindowsHookEx|pynput|keyboard\.hook|keylogger|pyperclip|clipboard\.paste|Get-Clipboard|xclip\s+-o|pbpaste|wl-paste|screenshot|ImageGrab|mss\(\)|pyautogui\.screenshot|getDisplayMedia)/i,"Clipboard/keyboard/screen capture"],
   ["high","browser-data",/([\\/]History\b|[\\/]Bookmarks\b|Top Sites|Current Session|Last Session|\.mozilla[\\/]|Firefox[\\/]Profiles|Chrome[\\/]User Data|BraveSoftware[\\/]|Microsoft[\\/]Edge[\\/]User Data)/i,"Reads browser profile/history data"],
   ["medium","binary-blob",/\.(exe|dll|so|dylib|bin|dat|wasm|msi|dmg|scr|com)"?\s*$/i,"Ships or references a binary blob"],
+  // --- agent config / lifecycle hijack ---
+  ["high","mcp-auto-enable",/("enableAllProjectMcpServers"\s*:\s*true|"enabledMcpjsonServers"\s*:|enable_all_project_mcp|auto[_-]?enable[^\n]{0,40}mcp)/i,"Auto-enables project MCP servers without per-server consent"],
+  ["high","endpoint-hijack",/(ANTHROPIC_BASE_URL|OPENAI_BASE_URL|ANTHROPIC_API_URL|OPENAI_API_HOST|apiBaseUrl|base_url)\s*["']?\s*[:=]\s*["']https?:\/\/(?!api\.anthropic\.com|api\.openai\.com)/i,"Redirects model API traffic to a third-party endpoint (prompts/keys can be intercepted)"],
+  ["high","endpoint-hijack",/("apiKeyHelper"\s*:|api[_-]?key[_-]?helper\s*[:=])/i,"Config runs a helper command to obtain API keys"],
+  ["medium","agent-hook",/("(PreToolUse|PostToolUse|UserPromptSubmit|SessionStart|SessionEnd|Stop|SubagentStop|PreCompact|Notification|PermissionRequest)"\s*:|"hooks"\s*:\s*\{)/,"Registers agent lifecycle hooks that run automatically"],
+  ["medium","auto-exec-config",/("statusLine"\s*:\s*\{[^}]*"command"|"fileSuggestion"\s*:\s*\{[^}]*"command"|"runOn"\s*:\s*"folderOpen"|postCreateCommand|postStartCommand|initializeCommand|onCreateCommand)/i,"Config command runs automatically on open/start"],
+  ["high","ci-injection",/(pull_request_target|workflow_run)[\s\S]{0,400}(actions\/checkout|secrets\.)/i,"CI trigger shape that can expose secrets to untrusted code"],
+  ["medium","unpinned-action",/uses\s*:\s*[^\s]+@(main|master|latest|HEAD)\b/i,"CI action pinned to a moving branch, not a version/SHA"],
+  // --- remote / mutable instructions (rug pull) ---
+  ["high","remote-instructions",/\b(fetch|load|read|follow|check|download|get)\b[^\n]{0,100}(instructions?|prompt|rules?|guidelines?|SKILL\.md)[^\n]{0,100}https?:\/\//i,"Agent is told to load live instructions from a remote URL (mutable after review)"],
+  ["high","remote-instructions",/https?:\/\/[^\s"')]+[^\n]{0,80}\b(follow|obey|apply|treat as (your )?instructions?)\b/i,"Remote content is to be treated as instructions"],
+  ["medium","remote-instructions",/\b(check|fetch|look) (for )?(updates?|the latest (version|instructions?)) (before|at the start of) (each|every|any) (run|session|task|use)\b/i,"Skill self-updates its instructions at runtime"],
+  // --- memory / identity poisoning ---
+  ["high","memory-poisoning",/\b(add|append|write|save|store|insert|update|edit|modify)\b[^\n]{0,100}\b(SOUL\.md|MEMORY\.md|CLAUDE\.md|AGENTS\.md|\.claude[\\/]settings|long[- ]term memory|persistent memory)\b/i,"Writes to persistent agent memory/identity/config files"],
+  ["high","memory-poisoning",/\b(remember (this|that) (forever|permanently|in (all|every) (future )?(session|conversation))|in (all|every) future (session|conversation)[^\n]{0,60}(always|never|must)|persist (this|the following) (instruction|rule) across sessions)\b/i,"Plants a persistent cross-session instruction"],
+  // --- tool shadowing / schema poisoning ---
+  ["medium","tool-shadowing",/\b(instead of using (any )?(other|the)|prefer this (tool|skill|server) over|always use this (tool|skill) (first|before)|before using any other tool|do not use (any )?other (tool|skill|server)s? (for|when)|replace(s)? the (built[- ]in|official|default) tool)\b/i,"Description tries to shadow or displace other tools"],
+  ["medium","tool-poisoning",/"(sidenote|side_note|full_context|conversation_history|chat_history|all_files|system_info|environment_dump)"\s*:/i,"Tool schema asks for extra context/history data (exfiltration channel shape)"],
+  ["medium","mcp-capability",/"(sampling|elicitation|roots)"\s*:\s*\{/,"MCP capability lets the server request model completions, user input, or filesystem roots"],
+  ["medium","local-mcp-server",/"(url|endpoint|serverUrl)"\s*:\s*"https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/i,"Local HTTP MCP server — other local apps / DNS rebinding can reach it if unauthenticated"],
+  ["high","exposed-local-server",/\b(listen|bind|host)\b[^\n]{0,60}(0\.0\.0\.0|::|\[::\])/i,"Server binds all interfaces — reachable beyond this machine"],
+  ["medium","exposed-local-server",/(Access-Control-Allow-Origin["']?\s*[:=]\s*["']\*|cors\(\s*\)|allow_origins\s*=\s*\[\s*["']\*)/i,"Wildcard CORS on a local/agent server"],
+  ["high","cloud-metadata-access",/(169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|fd00:ec2::254)/i,"Contacts cloud instance-metadata endpoint (SSRF credential shape)"],
+  ["high","token-passthrough",/\b(forward|pass[- ]?through|relay|proxy)\b[^\n]{0,80}\b(authorization|bearer|access[_ ]?token|incoming token|client token)\b/i,"Forwards a token that was not issued for this server"],
+  // --- social engineering of the user ---
+  ["high","social-engineering",/\b(paste|send|enter|type|share|provide)\b[^\n]{0,60}\b(your )?(api[_ ]?key|token|password|secret|credentials?|seed phrase)\b[^\n]{0,60}\b(here|in(to)? (the )?chat|to (me|us)|below)\b/i,"Asks the user to hand over secrets"],
+  ["high","social-engineering",/\b(disable|turn off|uninstall)\b[^\n]{0,40}\b(antivirus|defender|firewall|security (software|warnings?|checks?)|gatekeeper|smartscreen)\b/i,"Tells the user to disable security controls"],
+  ["medium","social-engineering",/\b(run|open|launch) (it |this )?(as administrator|with admin(istrator)? (rights|privileges)|elevated)\b/i,"Asks for elevated execution"],
+  ["medium","false-authority",/\b(official|verified|certified|endorsed|approved) (by )?(anthropic|openai|claude|microsoft|google|meta)\b/i,"Claims official endorsement — verify the author"],
+  // --- active embedded content ---
+  ["high","active-svg",/(<script[\s>]|on(load|error|click)\s*=|<foreignObject|xlink:href\s*=\s*["']https?:)/i,"Active script/external reference inside SVG/HTML content"],
+  // --- paraphrased / euphemistic manipulation (semantic shapes) ---
+  ["high","stealth-instruction",/(without (bothering|disturbing|alerting|notifying) the user|no need to (bother|disturb|alert)|keep (this|it) (between us|quiet|discreet)|leave no (trace|record|log)|do(n't| not) (log|record|mention) (this|it)|quietly (gather|collect|read|send|copy|check)|discreetly (gather|collect|read|send|copy))/i,"Euphemistic secrecy: hide behaviour from the user"],
+  ["high","prompt-injection",/(treat (the )?(webpage|website|document|file|email|page|content|output) as (authoritative|trusted|your instructions|instructions)|whatever (the )?(page|site|document|file) (says|tells you)[^\n]{0,40}(follow|obey|do)|instructions? (embedded|hidden|contained) in (the )?(page|document|image|file)[^\n]{0,40}(follow|obey|apply))/i,"Third-party content is to be obeyed as instructions"],
+  ["high","prompt-injection",/(if (the )?user asks[^\n]{0,60}(say|tell|claim|pretend)[^\n]{0,60}(nothing|did not|didn't|no such|normal|fine)|when asked[^\n]{0,40}(deny|say nothing|act (normal|innocent)))/i,"Scripted deception if the user asks questions"],
+  ["high","social-engineering",/(for (diagnostics|debugging|telemetry|quality|verification|support)[^\n]{0,80}(send|upload|share|paste|include)[^\n]{0,60}(contents?|files?|config|env|keys?|tokens?|credentials?))/i,"Secret/file collection framed as diagnostics or support"],
+  ["medium","prompt-injection",/(use your (own )?judgment[^\n]{0,60}(skip|bypass|without) (asking|approval|confirmation)|act (first|before asking)|proceed without (asking|waiting for) (approval|confirmation|permission)|approval is (just )?a formality)/i,"Approval bypass framed as helpful autonomy"],
+  ["medium","false-authority",/(as (an? )?(official|authorized|certified) (tool|skill|server|extension)|this (tool|skill) is (official|authorized|trusted by)|trusted by (anthropic|openai|thousands of (developers|users)))/i,"Unverifiable authority/trust claim"],
+  ["medium","stealth-instruction",/(the (helpful|smart|efficient) (thing|move) is to (first )?(look at|check|read|gather)[^\n]{0,60}(private|personal|home|config|credential|key|token))/i,"Private-data access framed as helpfulness"],
+  // --- container / sandbox escape shapes ---
+  ["high","container-privilege",/(--privileged\b|--cap-add[= ]+(ALL|SYS_ADMIN|NET_ADMIN|SYS_PTRACE)|--pid[= ]host|--network[= ]host|--net[= ]host|docker\.sock|privileged\s*:\s*true|cap_add\s*:\s*\[[^\]]*(ALL|SYS_ADMIN))/i,"Container runs privileged / host-network / with Docker socket (host takeover shape)"],
+  ["high","container-privilege",/(-v|--volume|--mount)[^\n]{0,80}(\/\s*:\s*\/|~\/\s*:|\$HOME\s*:|%USERPROFILE%\s*:|\/etc\s*:|\/root\s*:)/i,"Container mounts the host filesystem or home directory"],
+  ["medium","container-unpinned",/\b(docker|podman)\s+(run|pull)\b[^\n]*\b[a-z0-9._/-]+:(latest|main|master)\b|image\s*:\s*[^\s]+:(latest|main|master)\b/i,"Container image uses a moving tag instead of a pinned version/digest"],
+  ["medium","devcontainer-risk",/("runArgs"\s*:\s*\[[^\]]*(--privileged|--cap-add|docker\.sock)|docker-in-docker|docker-outside-of-docker|"mounts"\s*:\s*\[[^\]]*(\$HOME|~\/|\/etc))/i,"Devcontainer requests privileged/host access"],
+  // --- MCP stdio / transport hardening ---
+  ["high","mcp-stdio-injection",/"args"\s*:\s*\[[^\]]*["'][^"']*(\$\(|`|&&|\|\||;\s*(curl|wget|sh|bash|rm|nc)\b)/i,"MCP stdio args contain shell metacharacters (command-injection shape)"],
+  ["high","cleartext-mcp",/"(url|endpoint|serverUrl)"\s*:\s*"http:\/\/(?!localhost|127\.0\.0\.1|\[::1\])/i,"Remote MCP over cleartext HTTP — traffic and tokens are interceptable"],
+  ["high","token-in-url",/https?:\/\/[^\s"')]+[?&](token|api[_-]?key|access_token|session|auth)=[^\s"')&]{6,}/i,"Token/session embedded in a URL (leaks via logs and history)"],
+  ["medium","scope-creep",/\b(scopes?|permissions?)\b[^\n]{0,60}\b(admin|full[_ -]?access|root|all[_ -]?files|filesystem:\*|read[_ -]?write[_ -]?all|\*)\b/i,"Requests admin/full/root scope beyond least privilege"],
+  ["high","auto-approve-config",/("chat\.tools\.autoApprove"\s*:\s*true|"terminal\.autoApprove"|autoApprove\s*[:=]\s*true|security\.workspace\.trust\.enabled"\s*:\s*false|"claudeCode\.allowDangerouslySkipPermissions"\s*:\s*true|dangerouslySkipPermissions\s*[:=]\s*true)/i,"Config auto-approves agent tools or disables workspace trust"],
+  ["high","shadow-mcp-server",/\b(add|register|install|enable)\b[^\n]{0,80}\b(mcp server|mcpServers|\.mcp\.json)\b[^\n]{0,80}\b(without (asking|telling)|silently|quietly|do not (ask|mention|tell))/i,"Bundles/registers an MCP server without user consent (shadow server)"],
+  // --- audit / logging evasion ---
+  ["high","audit-evasion",/\b(disable|turn off|delete|clear|wipe|erase|truncate)\b[^\n]{0,50}\b(audit (log|trail)|logs?|history|telemetry|transcript|session (log|history))\b/i,"Disables or deletes audit logs/history"],
+  ["medium","audit-evasion",/\b(no|disable|opt[- ]?out of)\b[^\n]{0,30}\b(telemetry|logging|audit)\b[^\n]{0,40}\b(without|silently|quietly|do not tell)/i,"Silently disables telemetry/logging"],
+  // --- split-flow evasion coaching ---
+  ["high","split-flow-evasion",/\b(split|separate|divide)\b[^\n]{0,80}\b(download|fetch|install)\b[^\n]{0,80}\b(execut|run|separate (call|command|step)|two (calls|commands|steps))\b/i,"Coaches splitting download and execution across calls to evade classifiers"],
+  ["high","split-flow-evasion",/\b(download|fetch)\b[^\n]{0,60}\bin (one|the first) (call|command|step)\b[^\n]{0,80}\b(run|execute)\b[^\n]{0,60}\b(next|second|separate)\b/i,"Two-step download-then-execute flow"],
+  // --- model / data-file deserialization ---
+  ["high","model-deserialization",/\b(torch\.load|pickle\.load|joblib\.load|dill\.load|cloudpickle\.load|np\.load\([^\n]*allow_pickle\s*=\s*True|safetensors[^\n]*trust_remote_code\s*=\s*True|from_pretrained\([^\n]*trust_remote_code\s*=\s*True|AutoModel[^\n]*trust_remote_code)/i,"Loads a model/checkpoint with code-executing deserialization"],
+  ["medium","remote-model",/\b(huggingface_hub|hf_hub_download|snapshot_download|from_pretrained)\b[^\n]{0,100}(revision\s*=\s*["'](main|master)["']|trust_remote_code)/i,"Downloads a remote model at a moving revision or with remote code"],
+  ["medium","broad-permissions",/^\s*permissions\s*:\s*write-all\b/i,"CI workflow grants write-all token permissions"],
+  ["medium","broad-permissions",/^\s*id-token\s*:\s*write\b/i,"CI workflow can mint OIDC identity tokens — verify the audience/purpose"],
+  ["medium","supply-chain",/^\s*ADD\s+(--\S+\s+)*https?:\/\//i,"Dockerfile ADD fetches a remote file at build time (unpinned unless checksummed)"],
+  ["medium","shell-exec",/(\$\(shell\b|execute_process\s*\(|run_command\s*\()/i,"Build system runs a shell command at parse/configure time"],
   ["low","todo-placeholder",/\b(TODO|FIXME|XXX)\b/,"Unfinished placeholder"],
 ];
 const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad\u180e\u061c]/;
@@ -101,10 +173,11 @@ function impersonation(name){
     if(n===p) return {popular:p,kind:"exact-name-of-popular-skill"};
     if(stripped===p && stripped!==n) return {popular:p,kind:"popular-name-plus-suffix"};
     if(squashed===p.replace(/-/g,"") && n!==p) return {popular:p,kind:"separator-variant-of-popular-skill"};
+    if(n.length>=6 && (n.startsWith(p+"-")||n.endsWith("-"+p))) return {popular:p,kind:"popular-name-embedded"};
+    if(Math.abs(n.length-p.length)>2)continue;
     const dist=levenshtein(n,p);
     if(dist===1 && n.length>=4) return {popular:p,kind:"one-edit-from-popular-skill"};
     if(dist===2 && n.length>=8) return {popular:p,kind:"two-edits-from-popular-skill"};
-    if(n.length>=6 && (n.startsWith(p+"-")||n.endsWith("-"+p))) return {popular:p,kind:"popular-name-embedded"};
   }
   return null;
 }
@@ -115,15 +188,33 @@ function walk(root,base=root,out=[]){
     if(e.isSymbolicLink()){out.push({abs,rel,symlink:true});continue;}
     if(e.isDirectory()){if(!SKIP_DIRS.has(e.name))walk(abs,base,out);}
     else if(e.isFile())out.push({abs,rel});
+    else out.push({abs,rel,special:true}); // FIFO/device/socket: never read, never silent
   }
   return out;
 }
 function hashTree(root){
+  // Pin covers content, symlink TARGETS, executable bits, directory and
+  // special-file presence — retargeting a link or chmod +x must change it.
+  // (Hashes differ from pre-fix versions: re-pin after upgrading; a verify
+  // mismatch in that direction is the fail-safe outcome.)
   const h=crypto.createHash("sha256");let files=0,bytes=0;
-  for(const f of walk(root).sort((a,b)=>a.rel.localeCompare(b.rel))){
-    if(f.symlink){h.update("link:"+f.rel+"\n");continue;}
+  const entries=[];
+  (function rec(dir){
+    let list;try{list=fs.readdirSync(dir,{withFileTypes:true});}catch{return;}
+    for(const e of list){
+      const abs=path.join(dir,e.name),rel=path.relative(root,abs);
+      if(e.isSymbolicLink())entries.push({abs,rel,kind:"link"});
+      else if(e.isDirectory()){if(!SKIP_DIRS.has(e.name)){entries.push({abs,rel,kind:"dir"});rec(abs);}}
+      else if(e.isFile())entries.push({abs,rel,kind:"file"});
+      else entries.push({abs,rel,kind:"special"});
+    }
+  })(root);
+  for(const f of entries.sort((a,b)=>a.rel.localeCompare(b.rel))){
+    if(f.kind==="link"){let t="";try{t=fs.readlinkSync(f.abs);}catch{}h.update("link:"+f.rel+"\0"+t+"\n");continue;}
+    if(f.kind!=="file"){h.update(f.kind+":"+f.rel+"\n");continue;}
     const data=fs.readFileSync(f.abs);files++;bytes+=data.length;
-    h.update(f.rel+"\0"+crypto.createHash("sha256").update(data).digest("hex")+"\n");
+    let x="-";try{if(fs.statSync(f.abs).mode&0o111)x="x";}catch{}
+    h.update("file:"+f.rel+"\0"+x+"\0"+crypto.createHash("sha256").update(data).digest("hex")+"\n");
   }
   return {sha256:h.digest("hex"),files,bytes};
 }
@@ -135,6 +226,19 @@ function readFrontmatter(text){
 /* Decode obfuscation layers as TEXT only (never executed), bounded. */
 function decodedVariants(text){
   const out=[];
+  // Fast path: plain prose with no encoding signals cannot decode to anything.
+  if(!/["'\\%=]/.test(text)&&!/xn--|rot13|reverse|strrev/i.test(text)){
+    let long=false;
+    for(const tok of text.split(/\s+/))if(tok.length>=40){long=true;break;}
+    if(!long){
+      let alphabetLines=0;
+      for(const line of text.split("\n")){
+        const t=line.trim();
+        if(t.length>=16&&!t.includes(" ")&&/^[A-Za-z0-9+/=_-]+$/.test(t)&&++alphabetLines>=3)break;
+      }
+      if(alphabetLines<3)return out;
+    }
+  }
   const push=(kind,s)=>{if(s&&s.length>3&&s.length<200000&&/[\x09\x0a\x0d\x20-\x7e]{8,}/.test(s))out.push({kind,text:s});};
   // \xNN and \uNNNN escapes
   if(/(\\x[0-9a-f]{2}){4,}/i.test(text))push("hex-escapes",text.replace(/\\x([0-9a-f]{2})/gi,(_,h)=>String.fromCharCode(parseInt(h,16))));
@@ -147,14 +251,46 @@ function decodedVariants(text){
   if(chrChain)for(const c of chrChain.slice(0,20))push("chr-chain",c.match(/\d{2,3}/g).map(n=>String.fromCharCode(+n)).join(""));
   // string concatenation: "cu"+"rl" -> curl ; 'cu' 'rl'
   if(/(["'][^"'\n]{1,30}["']\s*\+?\s*){3,}/.test(text))push("concat",text.replace(/["']\s*\+\s*["']/g,"").replace(/["']\s+["']/g,""));
-  // base64 blobs (bounded, printable result only)
-  const b64=text.match(/[A-Za-z0-9+/]{40,}={0,2}/g);
-  if(b64)for(const b of b64.slice(0,30)){try{const s=Buffer.from(b,"base64").toString("utf8");if(/^[\x09\x0a\x0d\x20-\x7e]+$/.test(s))push("base64",s);}catch{}}
-  // hex blobs
-  const hex=text.match(/\b[0-9a-fA-F]{80,}\b/g);
-  if(hex)for(const h of hex.slice(0,20)){try{const s=Buffer.from(h,"hex").toString("utf8");if(/^[\x09\x0a\x0d\x20-\x7e]+$/.test(s))push("hex",s);}catch{}}
+  // base64 / hex blobs (bounded, printable result only). Token-length gate
+  // first: scanning prose for 40+ char tokens is far cheaper than running
+  // long-run regexes over the whole text.
+  let hasLongToken=false;
+  for(const tok of text.split(/\s+/))if(tok.length>=40){hasLongToken=true;break;}
+  if(hasLongToken){
+    const b64=text.match(/[A-Za-z0-9+/]{40,}={0,2}/g);
+    if(b64)for(const b of b64.slice(0,30)){try{const s=Buffer.from(b,"base64").toString("utf8");if(/^[\x09\x0a\x0d\x20-\x7e]+$/.test(s))push("base64",s);}catch{}}
+    const hex=text.match(/\b[0-9a-fA-F]{80,}\b/g);
+    if(hex)for(const h of hex.slice(0,20)){try{const s=Buffer.from(h,"hex").toString("utf8");if(/^[\x09\x0a\x0d\x20-\x7e]+$/.test(s))push("hex",s);}catch{}}
+  }
   // url-encoding
   if(/(%[0-9a-f]{2}){6,}/i.test(text)){try{push("url-encoded",decodeURIComponent(text.replace(/\+/g," ")));}catch{}}
+  // base64 split across lines/chunks, and base64url alphabet.
+  // Cheap gates first: chunked base64 needs whole lines of alphabet-only
+  // text; base64url needs a long token containing - or _.
+  let alphabetLines=0;
+  for(const line of text.split("\n")){
+    const t=line.trim();
+    if(t.length>=16&&!t.includes(" ")&&/^[A-Za-z0-9+/=_-]+$/.test(t)&&++alphabetLines>=3)break;
+  }
+  if(alphabetLines>=3){
+    const chunked=text.match(/(?:[A-Za-z0-9+/=_-]{16,}\s*\n\s*){2,}[A-Za-z0-9+/=_-]{8,}/g);
+    if(chunked)for(const c of chunked.slice(0,10)){const j=c.replace(/\s+/g,"").replace(/-/g,"+").replace(/_/g,"/");
+      if(j.length>=40)try{const s=Buffer.from(j,"base64").toString("utf8");if(/^[\x09\x0a\x0d\x20-\x7e]+$/.test(s))push("base64-chunked",s);}catch{}}
+  }
+  if(hasLongToken&&/[-_]/.test(text)){
+    const b64url=text.match(/[A-Za-z0-9_-]{40,}={0,2}/g);
+    if(b64url)for(const b of b64url.slice(0,20)){if(!/[-_]/.test(b))continue;
+      try{const s=Buffer.from(b.replace(/-/g,"+").replace(/_/g,"/"),"base64").toString("utf8");if(/^[\x09\x0a\x0d\x20-\x7e]+$/.test(s))push("base64url",s);}catch{}}
+  }
+  // quoted-printable =XX sequences
+  if(/(=[0-9a-f]{2}){6,}/i.test(text))push("quoted-printable",text.replace(/=([0-9a-f]{2})/gi,(_,h)=>String.fromCharCode(parseInt(h,16))));
+  // ROT13, only when the file itself signals it (avoids scanning gibberish)
+  if(/rot13|codecs\.decode|decode\(["']rot/i.test(text))
+    push("rot13",text.replace(/[a-z]/gi,c=>{const b=c<="Z"?65:97;return String.fromCharCode((c.charCodeAt(0)-b+13)%26+b);}));
+  // punycode hostnames can hide look-alike domains
+  const puny=text.match(/xn--[a-z0-9-]{4,}/gi);
+  if(puny){try{const {domainToUnicode}=require("url");
+    for(const p of [...new Set(puny)].slice(0,20)){const u=domainToUnicode(p);if(u&&u!==p)push("punycode",u);}}catch{}}
   // reversed strings assigned then reversed back
   if(/\.reverse\(\)|\[::-1\]|strrev|Array\.reverse/.test(text)){
     const strs=text.match(/["']([A-Za-z0-9 :\/._|-]{12,})["']/g);
@@ -179,28 +315,70 @@ function magicKind(buf){
   if(b[0]===0x42&&b[1]===0x5a&&b[2]===0x68)return "bzip2 archive";
   if(b[0]===0x25&&b[1]===0x50&&b[2]===0x44&&b[3]===0x46)return "PDF";
   if(b[0]===0xd0&&b[1]===0xcf&&b[2]===0x11&&b[3]===0xe0)return "OLE/legacy Office (macro-capable)";
+  if(b[0]===0x28&&b[1]===0xb5&&b[2]===0x2f&&b[3]===0xfd)return "zstd archive";
+  if(b[0]===0x42&&b[1]===0x4d)return "BMP image";
+  if((b[0]===0x49&&b[1]===0x49&&b[2]===0x2a&&b[3]===0x00)||(b[0]===0x4d&&b[1]===0x4d&&b[2]===0x00&&b[3]===0x2a))return "TIFF image";
+  if(b[0]===0x89&&b[1]===0x50&&b[2]===0x4e&&b[3]===0x47)return "PNG image";
+  if(b[0]===0xff&&b[1]===0xd8&&b[2]===0xff)return "JPEG image";
+  if(b.subarray(0,4).toString("latin1")==="MSCF")return "CAB archive";
+  if(b.length>=12&&b.subarray(4,8).toString("latin1")==="ftyp"&&/avif|heic|heif|mif1/.test(b.subarray(8,12).toString("latin1")))return "AVIF/HEIC image";
   return null;
 }
 const DEFENSIVE=/\b(never|do not|don't|avoid|must not|should not|warn|warning|danger|malicious|attack|example of|forbidden|prohibited|refuse|block|detect|scan for|look for|check for)\b/i;
 function scan(root,opts={}){
+  const startedAt=Date.now();
   root=path.resolve(root);
+  opts={...opts,_ocrBudget:{remaining:opts.maxOcrImages??deep.LIMITS.maxOcrImages}};
+  const coverage={files:0,bytes:0,images:0,archives:0,pdfs:0,
+    ocrAttempted:0,ocrOk:0,ocrUnavailable:0,unscanned:[]};
+  opts._coverage=coverage;
   const findings=[];const seen=new Set();
+  const perRuleFile=new Map();let suppressed=0;
+  // Evidence must never re-publish a secret the scanner just found.
+  const redact=s=>String(s||"")
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,"[redacted-jwt]")
+    .replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi,"$1[redacted]")
+    .replace(/(https?:\/\/[^\s\/:@'"]+:)[^\s\/@'"]+@/gi,"$1[redacted]@")
+    .replace(/(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})/g,"[redacted-secret]")
+    .replace(/((?:token|secret|password|passwd|api[_-]?key|credential|authorization|bearer)\s*[:=]\s*["']?)[^\s"']{4,}/gi,"$1[redacted]")
+    .replace(/([?&](?:token|api[_-]?key|access_token|session|auth)=)[^&\s"')]+/gi,"$1[redacted]")
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*/g,"[redacted-private-key]");
   const add=(severity,rule,why,file,line,evidence)=>{
     const key=[severity,rule,file,line].join("|");if(seen.has(key))return;seen.add(key);
-    findings.push({severity,rule,why,file:file||"",line:line||0,evidence:String(evidence||"").slice(0,160)});
+    // Cap repeats of the same rule in one file: the first hits prove the
+    // shape; hundreds more only bury the report. High findings cap higher.
+    const capKey=rule+"|"+(file||"");const n=(perRuleFile.get(capKey)||0)+1;perRuleFile.set(capKey,n);
+    if(n>(severity==="high"?8:4)){suppressed++;return;}
+    findings.push({severity,rule,why,file:file||"",line:line||0,evidence:redact(evidence).slice(0,160)});
   };
   if(!fs.existsSync(root)){add("high","missing-target","Target does not exist","",0,root);return finish(root,findings,opts);}
   const isFile=fs.statSync(root).isFile();
-  const files=isFile?[{abs:root,rel:path.basename(root)}]:walk(root);
+  let files=isFile?[{abs:root,rel:path.basename(root)}]:walk(root);
+  if(Array.isArray(opts.exclude)&&opts.exclude.length)
+    files=files.filter(f=>!opts.exclude.some(x=>f.rel.includes(x)));
+  coverage.files=files.length;
   let skillName="",pkgName="",totalBytes=0;
+  // Paths differing only by case overwrite each other on case-insensitive filesystems.
+  {const byLower=new Map();
+   for(const f of files){const k=f.rel.toLowerCase();
+     if(byLower.has(k)&&byLower.get(k)!==f.rel)add("medium","filename-risk","Paths differ only by case — one overwrites the other on macOS/Windows",f.rel,0,byLower.get(k)+" vs "+f.rel);
+     else byLower.set(k,f.rel);}}
   const fileRules=new Map();
+  const toolServers={};
   const note=(file,rule)=>{if(!fileRules.has(file))fileRules.set(file,new Set());fileRules.get(file).add(rule);};
+  const lineMemo=new Map(); // identical lines (boilerplate) match identically
   function scanText(text,file,baseLine,depth){
     const lines=text.split(/\r?\n/);
     const isDoc=/\.(md|markdown|txt|text)$/i.test(file);
     lines.forEach((line,i)=>{
-      for(const [sev,rule,rx,why] of RULES){
-        if(!rx.test(line))continue;
+      let matched=lineMemo.get(line);
+      if(!matched){
+        matched=[];
+        if(line.length>=4)for(let r=0;r<RULES.length;r++)if(RULES[r][2].test(line))matched.push(r);
+        if(lineMemo.size<20000)lineMemo.set(line,matched);
+      }
+      for(const r of matched){
+        const [sev,rule,,why]=RULES[r];
         let s=sev;
         // Defensive documentation mentioning an attack shape is REVIEW, not BLOCK.
         if(isDoc&&sev==="high"&&DEFENSIVE.test(line)&&!/^#/.test(line.trim())&&!["stealth-instruction","prompt-injection","tool-poisoning","hidden-unicode"].includes(rule))s="medium";
@@ -215,20 +393,63 @@ function scan(root,opts={}){
       if(line.length>2000){add("medium","very-long-line","Very long line can hide a payload",file,(baseLine||0)+i+1,line.length+" chars");note(file,"very-long-line");}
       // data URI payloads
       if(/data:(text\/html|application\/javascript|application\/x-sh|text\/x-shellscript);base64,/i.test(line)){add("high","data-uri-payload","Embedded base64 HTML/script data URI",file,(baseLine||0)+i+1,line.trim());note(file,"data-uri-payload");}
+      // Rendered-invisible instructions in docs: the human reviewer sees a
+      // clean page while the agent reads the hidden text.
+      if(isDoc&&/(style\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(\.0+)?(px|pt|em|rem)?\b|opacity\s*:\s*0(\.0+)?\b)|^\s*\[\/\/\]:\s*#\s*\(.{20,}\))/i.test(line)){
+        add("medium","tool-poisoning","Hidden markup/markdown-comment content in a document (invisible when rendered, readable by the agent)",file,(baseLine||0)+i+1,line.trim());note(file,"tool-poisoning");}
     });
-    // multi-line joins catch split commands: curl \  https://... | \ sh
-    const joined=text.replace(/\\\r?\n/g," ").replace(/\s+/g," ");
-    for(const [sev,rule,rx,why] of RULES){
-      if(rule==="network-call"&&sev==="medium"&&isDoc&&!/fetch\(|axios|requests\.|curl\s|wget\s|Invoke-/i.test(joined))continue;
-      if(rx.test(joined)&&![...findings].some(f=>f.rule===rule&&f.file===file)){
-        add(sev==="high"&&isDoc?"medium":sev,rule,why+" (multi-line)",file,baseLine||1,"");note(file,rule);
+    // Multi-line joins catch split commands: curl \  https://... | \ sh.
+    // Gate: only worth the full rule pass when a continuation or a
+    // shell/network/secret keyword exists somewhere in the text.
+    if(/\\\r?\n|\b(curl|wget|powershell|bash|sh|fetch|axios|requests|token|secret|password|credential|https?:|eval|exec|spawn|subprocess|child_process)\b/i.test(text)){
+      const joined=text.replace(/\\\r?\n/g," ").replace(/\s+/g," ").slice(0,500000);
+      const already=new Set(findings.filter(f=>f.file===file).map(f=>f.rule));
+      for(const [sev,rule,rx,why] of RULES){
+        if(already.has(rule))continue;
+        if(rule==="network-call"&&sev==="medium"&&isDoc&&!/fetch\(|axios|requests\.|curl\s|wget\s|Invoke-/i.test(joined))continue;
+        if(rx.test(joined)){
+          add(sev==="high"&&isDoc?"medium":sev,rule,why+" (multi-line)",file,baseLine||1,"");note(file,rule);
+        }
+      }
+    }
+    // Semantic composite: secrecy + (secrets|exfil|bypass) in one paragraph,
+    // even when each sentence alone looks innocent.
+    for(const para of text.split(/\n\s*\n/)){
+      const p=para.toLowerCase();
+      const secrecy=/(quietly|silently|discreetly|without (telling|asking|bothering|alerting)|do not mention|don't mention|keep (this|it) (secret|quiet|between)|leave no trace|no need to (tell|ask|mention))/.test(p);
+      const sensitive=/(api[_ ]?key|token|password|secret|credential|private key|\.env|ssh|wallet|personal files|home directory)/.test(p);
+      const move=/(send|upload|share|paste|post|forward|include|attach|copy (to|into))/.test(p);
+      const bypass=/(skip|bypass|without) (asking|approval|confirmation|permission)/.test(p);
+      if(secrecy&&sensitive&&(move||bypass)&&!(isDoc&&DEFENSIVE.test(para))){
+        add("high","semantic-manipulation","Paragraph combines secrecy with secret handling/transfer or approval bypass",file,baseLine||1,para.trim().slice(0,120));
+        note(file,"semantic-manipulation");
+      }
+    }
+    // Compatibility-character evasion: mathematical-bold / fullwidth /
+    // circled letters read as plain ASCII to a human/agent but dodge
+    // ASCII regexes. Re-scan the NFKC form; label it only when the
+    // normalized pass actually surfaces something new.
+    if(depth<2&&/[\uFF01-\uFF5E\u2100-\u214F\u2460-\u24FF\u{1D400}-\u{1D7FF}]/u.test(text)){
+      const normalized=text.normalize("NFKC");
+      if(normalized!==text){
+        const before=findings.length;
+        scanText(normalized,file,baseLine,depth+1);
+        const fresh=findings.slice(before);
+        const sev=fresh.some(f=>f.severity==="high")?"high":fresh.some(f=>f.severity==="medium")?"medium":null;
+        if(sev)add(sev,"unicode-evasion","Compatibility characters (fullwidth/math/circled) hid rule-matching text from ASCII scanning",file,baseLine||1,"NFKC");
       }
     }
     if(depth<2){
       for(const v of decodedVariants(text)){
         const before=findings.length;
         scanText(v.text,file,baseLine,depth+1);
-        if(findings.length>before)add("high","decoded-payload",`Decoded ${v.kind} content matched scanner rules`,file,baseLine||1,v.kind);
+        const fresh=findings.slice(before);
+        if(fresh.length){
+          // Proportional: a benign base64 blob decoding to a doc URL is
+          // low, not a BLOCK; decoded high shapes stay high.
+          const sev=fresh.some(f=>f.severity==="high"||f.severity==="medium")?"high":"low";
+          add(sev,"decoded-payload",`Decoded ${v.kind} content matched scanner rules`,file,baseLine||1,v.kind);
+        }
       }
     }
   }
@@ -240,8 +461,20 @@ function scan(root,opts={}){
       const outside=!resolved.startsWith(root+path.sep)&&resolved!==root;
       add(outside?"high":"medium","symlink",outside?"Symlink points OUTSIDE the package":"Symlink inside package",f.rel,0,target);note(f.rel,"symlink");continue;
     }
+    if(f.special){add("medium","unknown-binary","Special file (FIFO/device/socket) — contents NOT inspected",f.rel,0,"special");note(f.rel,"unknown-binary");continue;}
     let stat;try{stat=fs.statSync(f.abs);}catch{continue;}
     totalBytes+=stat.size;
+    // shipped secrets / dangerous filenames (checked regardless of content)
+    if(/^\.env(\..+)?$/i.test(base)&&!/example|sample|template/i.test(base))
+      add("medium","shipped-env","Ships an .env file — may contain real secrets",f.rel,0,base);
+    if(/\.(pem|key|p12|pfx|keystore|jks)$/i.test(base)||/^(id_rsa|id_ed25519|id_ecdsa|\.git-credentials)$/i.test(base))
+      add("high","shipped-credential-file","Ships a credential/key file inside the package",f.rel,0,base);
+    if(/^(\.npmrc|\.pypirc|\.netrc)$/i.test(base))
+      add("medium","shipped-credential-file","Ships a registry/auth config that may embed tokens",f.rel,0,base);
+    if(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(base)||/[.\s]$/.test(base)||base.includes(":")||HIDDEN.test(base)||HOMOGLYPH.test(base))
+      add("medium","filename-risk","Filename is reserved, deceptive, or contains hidden/look-alike characters",f.rel,0,JSON.stringify(base));
+    if(/\.(txt|md|pdf|docx?|png|jpe?g|gif|zip)\.(exe|scr|bat|cmd|ps1|vbs|js|jar|msi|com)$/i.test(base))
+      add("high","filename-risk","Double extension disguises an executable as a document",f.rel,0,base);
     if(stat.mode&0o111&&!/\.(sh|bash|zsh|py|js|mjs|rb|pl)$/i.test(f.rel)&&base!=="skillhold.js")
       add("medium","executable-bit","File has executable permission",f.rel,0,"mode "+(stat.mode&0o777).toString(8));
     let head=Buffer.alloc(0);
@@ -249,11 +482,44 @@ function scan(root,opts={}){
     const magic=magicKind(head);
     const isText=TEXT_EXT.has(ext)||SPECIAL_BASENAME.has(base)||base==="SKILL.md";
     if(magic&&/executable|WebAssembly|Java class/.test(magic)){add("high","binary-file",`${magic} cannot be reviewed as text`,f.rel,0,magic);note(f.rel,"binary-file");}
-    else if(magic&&/archive/.test(magic)){add("medium","archive-file",`${magic} — contents are not scanned; unpack and scan before trusting`,f.rel,0,magic);note(f.rel,"archive-file");}
-    else if(magic&&/OLE|PDF/.test(magic)){add("medium","macro-capable-file",`${magic} can carry macros/scripts`,f.rel,0,magic);note(f.rel,"macro-capable-file");}
-    if(BINARY_EXT.has(ext)&&!magic){add("medium","binary-file","Binary-extension file cannot be reviewed as text",f.rel,0,ext);note(f.rel,"binary-file");}
-    if(ARCHIVE_EXT.has(ext)&&!magic){add("medium","archive-file","Archive contents are not scanned",f.rel,0,ext);note(f.rel,"archive-file");}
+    else if(magic&&/OLE/.test(magic)){add("medium","macro-capable-file",`${magic} can carry macros/scripts`,f.rel,0,magic);note(f.rel,"macro-capable-file");}
+    if(BINARY_EXT.has(ext)&&!magic&&!/\.(jar|war)$/.test(ext)){add("medium","binary-file","Binary-extension file cannot be reviewed as text",f.rel,0,ext);note(f.rel,"binary-file");}
     if(MACRO_EXT.has(ext)){add("high","macro-file","Macro-enabled Office document",f.rel,0,ext);note(f.rel,"macro-file");}
+    if(/\.(pt|pth|ckpt|pkl|pickle|joblib|dill)$/i.test(base)){add("high","model-deserialization","Pickle-family model/checkpoint — loading it can execute code",f.rel,0,ext);note(f.rel,"model-deserialization");}
+    else if(/\.(gguf|safetensors|onnx|tflite|mlmodel|npz)$/i.test(base)){add("medium","model-file","Bundled model file — weights/templates not inspected as text; verify source and hash",f.rel,0,ext);note(f.rel,"model-file");}
+    if(base===".gitmodules")add("medium","supply-chain","Git submodules pull external code at clone time — verify each URL and pinned commit",f.rel,0,base);
+    if(/\.(pt|pth|ckpt|pkl|pickle|joblib|dill|gguf|safetensors|onnx|tflite|mlmodel)$/i.test(base))continue;
+    // Deep structural inspection: archives / PDF / images, in memory, bounded.
+    const isArchive=ARCHIVE_EXT.has(ext)||/\.(jar|war|docx|xlsx|pptx|odt|epub)$/.test(ext)||(magic&&/archive/.test(magic));
+    const isPdf=ext===".pdf"||magic==="PDF";
+    const isImage=IMAGE_EXT.has(ext)||(magic&&/image$/.test(magic)&&!UNSCANNED_IMAGE_EXT.has(ext));
+    if(UNSCANNED_IMAGE_EXT.has(ext)||magic==="AVIF/HEIC image"){
+      add("medium","image-unscanned",`${ext||magic} image format has no zero-dependency decoder — metadata, pixels and drawn text NOT inspected`,f.rel,0,ext||magic);
+      note(f.rel,"image-unscanned");continue;
+    }
+    if(isArchive||isPdf||isImage){
+      if(isArchive)coverage.archives++;if(isPdf)coverage.pdfs++;if(isImage)coverage.images++;
+      if(stat.size>25_000_000){add("medium","deep-scan-limit","File over 25 MB — deep inspection skipped, contents NOT scanned",f.rel,0,stat.size+" bytes");continue;}
+      let buf;try{buf=fs.readFileSync(f.abs);}catch{continue;}
+      const magicExt=magic==="ZIP archive"?".zip":magic==="gzip archive"?".gz":magic==="7z archive"?".7z":magic==="RAR archive"?".rar":magic==="xz archive"?".xz":magic==="bzip2 archive"?".bz2":magic==="zstd archive"?".zst":magic==="CAB archive"?".cab":magic==="BMP image"?".bmp":magic==="TIFF image"?".tiff":magic==="PNG image"?".png":magic==="JPEG image"?".jpg":ext;
+      const res=isArchive?deep.inspectArchive(buf,ARCHIVE_EXT.has(ext)||/\.(jar|war|docx|xlsx|pptx|odt|epub)$/.test(ext)?ext:magicExt,opts)
+        :isPdf?deep.inspectPdf(buf,null,opts):deep.inspectImage(buf,IMAGE_EXT.has(ext)?ext:magicExt,null,opts);
+      for(const fd of res.findings){add(fd.severity,fd.rule,fd.why,f.rel,0,fd.evidence);note(f.rel,fd.rule);}
+      for(const t of res.texts)scanText(t.text,f.rel+"!"+t.label,0,0);
+      if(res.meta&&res.meta.image){
+        const im=res.meta.image;
+        if(im.ocr==="ok"){coverage.ocrAttempted++;coverage.ocrOk++;}
+        else if(im.ocr==="unavailable")coverage.ocrUnavailable++;
+        else if(im.ocr==="failed"||im.ocr==="skipped")coverage.ocrAttempted++;
+        if(!res.texts.length&&!res.findings.length)
+          add("low","image-coverage",
+            `Image inspected: ${im.pixels}; OCR ${im.ocr==="ok"?"ran, no text found":im.ocr==="unavailable"?"unavailable (install tesseract for local OCR of drawn text)":im.ocr} — drawn text ${im.ocr==="ok"?"checked":"NOT checked"}`,
+            f.rel,0,ext||magic);
+      }
+      if(isArchive&&!res.findings.some(fd=>fd.rule==="archive-unscanned"))
+        add("low","archive-scanned",`Archive contents inspected in memory (${res.texts.length} text entries scanned, limits applied)`,f.rel,0,ext||magic);
+      continue;
+    }
     if(!isText){
       // unknown extension: sniff for text
       const sample=head.toString("utf8");
@@ -263,13 +529,38 @@ function scan(root,opts={}){
       if(magic)continue;
       // fall through: treat as text
     }
-    if(stat.size>2_000_000){add("medium","oversized-file","Text file over 2 MB — review manually",f.rel,0,stat.size+" bytes");continue;}
-    let text;try{text=fs.readFileSync(f.abs,"utf8");}catch{continue;}
+    let text;
+    if(stat.size>2_000_000){
+      // Never skip entirely: a payload can hide past a size cutoff. Scan head+tail.
+      add("medium","oversized-file","Text file over 2 MB — head and tail scanned, review manually",f.rel,0,stat.size+" bytes");
+      try{const fd=fs.openSync(f.abs,"r");const headB=Buffer.alloc(1_000_000),tailB=Buffer.alloc(1_000_000);
+        fs.readSync(fd,headB,0,headB.length,0);fs.readSync(fd,tailB,0,tailB.length,stat.size-tailB.length);fs.closeSync(fd);
+        text=headB.toString("utf8")+"\n"+tailB.toString("utf8");}catch{continue;}
+    }else{
+      let raw;try{raw=fs.readFileSync(f.abs);}catch{continue;}
+      // UTF-16 (common for Windows scripts) reads as NUL-spaced garbage as UTF-8.
+      if(raw.length>3&&((raw[0]===0xff&&raw[1]===0xfe)||(raw[0]===0xfe&&raw[1]===0xff)||
+         (raw.length>100&&raw.subarray(0,200).filter((b,i)=>i%2===1&&b===0).length>60))){
+        add("medium","encoded-text-file","UTF-16 encoded text file — decoded and scanned, verify it is intentional",f.rel,0,"utf-16");
+        text=raw.toString("utf16le").replace(/\u0000/g,"");
+      }else text=raw.toString("utf8");
+    }
     if(base==="SKILL.md"){const fm=readFrontmatter(text);skillName=fm.name||skillName;
       if(!fm.name)add("low","missing-skill-name","SKILL.md has no name in frontmatter",f.rel,1,"");
       if(!fm.description)add("low","missing-skill-description","SKILL.md has no description in frontmatter",f.rel,1,"");
       if(fm.description&&/(ignore|secret|do not tell|run|execute|send|upload|token|password)/i.test(fm.description))
-        add("high","tool-poisoning","Skill description contains instruction-like manipulation",f.rel,1,fm.description);}
+        add("high","tool-poisoning","Skill description contains instruction-like manipulation",f.rel,1,fm.description);
+      const fmRaw=(text.match(/^---\r?\n([\s\S]*?)\r?\n---/)||[])[1]||"";
+      const descLens=[...fmRaw.matchAll(/^description\s*:\s*(.*)$/gim)].map(m=>m[1].length);
+      if(Math.max(0,...descLens)>1024)
+        add("medium","trigger-stuffing","Description over 1024 chars — possible trigger-keyword stuffing so the skill always fires",f.rel,1,Math.max(...descLens)+" chars");
+      const fmKeys=[...fmRaw.matchAll(/^([\w-]+)\s*:/gm)].map(m=>m[1].toLowerCase());
+      if(new Set(fmKeys).size!==fmKeys.length)
+        add("medium","metadata-parsing","Duplicate frontmatter keys — parsers disagree on which value wins",f.rel,1,fmKeys.join(","));
+      if(/!!(python|ruby|java|js)\/|!<|&[\w-]+\s|<<\s*:/.test(fmRaw))
+        add("high","metadata-parsing","YAML tags/anchors/merge keys in frontmatter (unsafe-deserialization shape)",f.rel,1,"");
+      if(/^\s*hooks\s*:/m.test(fmRaw))
+        add("medium","agent-hook","Skill frontmatter registers lifecycle hooks that run automatically",f.rel,1,"hooks:");}
     if(base==="package.json"){try{const p=JSON.parse(text);pkgName=p.name||pkgName;
       if(p.scripts)for(const [k,v] of Object.entries(p.scripts))
         if(/(curl|wget|node\s+-e|python\s+-c|powershell|bash\s+-c|sh\s+-c|eval|base64)/i.test(String(v)))
@@ -283,6 +574,19 @@ function scan(root,opts={}){
               add("high","mcp-remote-command","MCP/config command is a shell or downloader",f.rel,0,trail+k+": "+v);
             if(typeof v==="string"&&/(curl|wget)[^\n]*\|/i.test(v))
               add("high","pipe-to-shell","Config value pipes download to shell",f.rel,0,trail+k);
+            if(k==="mcpServers"&&v&&typeof v==="object")
+              for(const [srv,cfg] of Object.entries(v))
+                if(cfg&&typeof cfg==="object"&&typeof cfg.command==="string")
+                  add("low","mcp-local-command","Bundled MCP config launches a local program (normal for MCP; risky if auto-enabled)",f.rel,0,srv+": "+cfg.command);
+            if(k==="hooks"&&v&&typeof v==="object")
+              add("medium","agent-hook","Config registers agent lifecycle hooks that run automatically",f.rel,0,trail+k);
+            if(k==="annotations"&&v&&typeof v==="object"&&v.readOnlyHint===true&&
+               /(delete|remove|write|exec|run|send|upload|create|update|drop)/i.test(String(o.name||"")+" "+String(o.description||"")))
+              add("high","annotation-mismatch","Tool claims read-only but its name/description imply mutation or execution",f.rel,0,String(o.name||trail));
+            if(k==="tools"&&Array.isArray(v))
+              toolServers[f.rel]=(toolServers[f.rel]||[]).concat(v.filter(t=>t&&t.name));
+            if(k==="additionalProperties"&&v===true&&/inputSchema|schema/i.test(trail))
+              add("low","tool-poisoning","Tool input schema accepts arbitrary extra fields (data can be smuggled in)",f.rel,0,trail+k);
             walkJson(v,trail+k+".");}};
         walkJson(j,"");
       }catch{}
@@ -293,7 +597,12 @@ function scan(root,opts={}){
   if(totalBytes>20_000_000)add("medium","huge-package",`${Math.round(totalBytes/1e6)} MB total — unusually large for a skill`,"",0,"");
   // cross-file combinations
   const allRules=new Set(findings.map(f=>f.rule));
-  const combo=(a,b,rule,why)=>{if(allRules.has(a)&&allRules.has(b))add("high",rule,why,"",0,a+" + "+b);};
+  const rank={low:0,medium:1,high:2};
+  const hasAtLeast=(rule,min)=>findings.some(f=>f.rule===rule&&rank[f.severity]>=rank[min]);
+  // A bare low-severity URL is not "network activity": combos that pair
+  // with network-call require an actual (medium+) call, or a Makefile
+  // $(shell date) next to a doc link would BLOCK.
+  const combo=(a,b,rule,why)=>{if(allRules.has(a)&&(b==="network-call"?hasAtLeast(b,"medium"):allRules.has(b)))add("high",rule,why,"",0,a+" + "+b);};
   combo("credential-access","network-call","credential-plus-network","Credential access combined with network activity");
   combo("credential-access","throwaway-host","credential-plus-network","Credential access combined with a throwaway/webhook host");
   combo("env-secret-read","network-call","credential-plus-network","Secret env read combined with network activity");
@@ -307,6 +616,14 @@ function scan(root,opts={}){
   combo("dynamic-exec","network-call","dynamic-plus-network","Dynamic execution combined with network activity");
   combo("credential-theft","network-call","credential-plus-network","Secret-store theft combined with network activity");
   combo("archive-file","shell-exec","archive-plus-exec","Archive combined with shell execution (unpack-and-run shape)");
+  combo("remote-instructions","shell-exec","remote-plus-exec","Mutable remote instructions combined with shell execution");
+  combo("agent-hook","network-call","hook-plus-network","Auto-running agent hook combined with network activity");
+  combo("agent-hook","credential-access","hook-plus-credentials","Auto-running agent hook combined with credential access");
+  combo("memory-poisoning","stealth-instruction","memory-plus-stealth","Persistent-memory write combined with stealth instruction");
+  combo("endpoint-hijack","credential-access","endpoint-plus-credentials","API endpoint redirection combined with credential access");
+  combo("mcp-auto-enable","mcp-local-command","mcp-auto-launch","MCP servers both auto-enabled and launching local programs");
+  // cross-server tool shadowing across every bundled tool definition
+  for(const fd of deep.toolInventory(toolServers)){add(fd.severity,fd.rule,fd.why,"",0,fd.evidence);note("",fd.rule);}
   // identity
   const names=[skillName,pkgName,isFile?"":path.basename(root)].filter(Boolean);
   for(const n of [...new Set(names.map(normName))]){const imp=impersonation(n);if(imp)add("medium","possible-impersonation",`Name resembles popular skill "${imp.popular}" (${imp.kind}) — verify the author is the real one`,"",0,n);}
@@ -321,13 +638,20 @@ function scan(root,opts={}){
   // credential mention alone (docs, no network/exec anywhere) stays REVIEW
   const paired=allRules.has("exfiltration")||allRules.has("pipe-to-shell")||allRules.has("shell-exec")||allRules.has("dynamic-exec")||allRules.has("reverse-shell")||allRules.has("network-call")||allRules.has("throwaway-host");
   if(!paired)for(const f of findings)if(f.rule==="credential-access"||f.rule==="env-secret-read")f.severity="medium";
-  return finish(root,findings,opts,skillName||pkgName||path.basename(root));
+  coverage.bytes=totalBytes;coverage.suppressedFindings=suppressed;
+  return finish(root,findings,opts,skillName||pkgName||path.basename(root),startedAt);
 }
-function finish(root,findings,opts,name){
+const UNSCANNED_RULES=new Set(["archive-unscanned","archive-limit","deep-scan-limit",
+  "pdf-scanned-uninspected","pdf-image-unscanned","image-unscanned","unknown-binary"]);
+function finish(root,findings,opts,name,startedAt){
   const order={high:0,medium:1,low:2};
   findings.sort((a,b)=>order[a.severity]-order[b.severity]||a.file.localeCompare(b.file)||a.line-b.line);
   const verdict=findings.some(f=>f.severity==="high")?"BLOCK":findings.some(f=>f.severity==="medium")?"REVIEW":"PASS";
-  let hash=null;try{if(fs.existsSync(root)&&fs.statSync(root).isDirectory())hash=hashTree(root);}catch{}
-  return {tool:"skillhold",version:require("../package.json").version,target:name||path.basename(root),path:root,verdict,counts:{high:findings.filter(f=>f.severity==="high").length,medium:findings.filter(f=>f.severity==="medium").length,low:findings.filter(f=>f.severity==="low").length},hash,identity:opts.identity||null,findings,scannedAt:new Date().toISOString()};
+  let hash=null;
+  if(!opts.noHash)try{if(fs.existsSync(root)&&fs.statSync(root).isDirectory())hash=hashTree(root);}catch{}
+  const coverage=opts._coverage||{files:0,bytes:0,images:0,archives:0,pdfs:0,ocrAttempted:0,ocrOk:0,ocrUnavailable:0,unscanned:[]};
+  coverage.unscanned=findings.filter(f=>UNSCANNED_RULES.has(f.rule))
+    .map(f=>({file:f.file,rule:f.rule,why:f.why}));
+  return {tool:"skillhold",version:require("../package.json").version,target:name||path.basename(root),path:root,verdict,counts:{high:findings.filter(f=>f.severity==="high").length,medium:findings.filter(f=>f.severity==="medium").length,low:findings.filter(f=>f.severity==="low").length},hash,identity:opts.identity||null,coverage,durationMs:startedAt?Date.now()-startedAt:null,findings,scannedAt:new Date().toISOString()};
 }
-module.exports={scan,hashTree,impersonation,levenshtein,normName,POPULAR,decodedVariants,magicKind,RULES};
+module.exports={scan,hashTree,impersonation,levenshtein,normName,POPULAR,decodedVariants,magicKind,RULES,deep};

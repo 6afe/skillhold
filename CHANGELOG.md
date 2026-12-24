@@ -1,5 +1,99 @@
 # Changelog
 
+## 1.3.0 — 2026-12-24
+- Unicode/hidden-content evasion: mathematical-bold/fullwidth/circled
+  letters are re-scanned in NFKC form (`unicode-evasion` when that
+  surfaces new findings; benign styled headings stay clean), and
+  rendered-invisible markup/markdown comments in docs are REVIEW.
+- Pin integrity: the tree hash now covers symlink targets, executable
+  bits, directories, and special files — retargeting a link or
+  `chmod +x` changes the pin (hashes differ from earlier versions;
+  re-pin after upgrading, mismatch is the fail-safe direction).
+  FIFO/device/socket files are reported NOT inspected, never silent.
+- Secret shapes: hard-coded JWTs, literal Bearer tokens (placeholders
+  excluded), and passwords in URL userinfo are flagged, and evidence
+  redaction now covers all three (previously `Authorization: Bearer …`
+  evidence could keep the token).
+- Fewer false BLOCKs: decoded-payload severity is proportional (benign
+  base64 decoding to a doc URL is low; encoded medium/high shapes stay
+  high), and shell+network combos require an actual medium+ network
+  call, not a bare low-severity URL. Downloader-as-argv
+  (`['curl', …]`) and Perl `LWP::` count as network calls.
+- CI/build shapes: `permissions: write-all`, `id-token: write`,
+  Dockerfile `ADD https://…`, and Make/CMake parse-time shell
+  (`$(shell …)`, `execute_process`) are REVIEW.
+- Network-call coverage: .NET (`WebClient`/`HttpClient`/`DownloadString`/
+  `GetStringAsync`/`PostAsync`…), Java/Kotlin (`HttpURLConnection`,
+  `OkHttpClient`, `URL(...).openStream/readText`), Swift `URLSession`,
+  Python `httpx`/`aiohttp`, Ruby `URI.open`/`Faraday`, Node `undici`/`got`/`ky`
+  now raise the same REVIEW-level `network-call` as `fetch` (previously a
+  C# `DownloadString` fetch passed silently), and those senders also count
+  for secret-exfiltration shapes. Prose merely mentioning the APIs in docs
+  still does not raise it. Benign tests added.
+- New categories: privileged/host-mounted containers and moving image tags,
+  devcontainer host access, MCP stdio shell-metacharacter args, cleartext
+  remote MCP, tokens in URLs, scope creep, auto-approve/workspace-trust
+  bypass, shadow MCP registration, audit-log evasion, split
+  download/execute coaching, pickle/`trust_remote_code` model loading,
+  bundled model files (GGUF/safetensors/ONNX…), git submodules.
+  (117 rule patterns, 69 rule ids, plus structural finding types.)
+- Fewer false positives / less noise: bare URLs are low (not medium),
+  git-hook mentions need a setup verb, repeat findings per rule+file are
+  capped (suppressed count in coverage), impersonation check skips
+  impossible edit distances.
+- Report safety: evidence redacts secret shapes, credential assignments,
+  URL tokens, and private keys so reports never re-publish found secrets.
+- OCR + drawn text: if a local `tesseract` binary exists, images and
+  scanned-PDF embedded images are OCR'd locally (no shell, byte/time/count
+  budgets; `--no-ocr`, `SKILLHOLD_OCR=0`, `--ocr-lang`) and recognized text
+  is scanned. Without tesseract, reports explicitly say drawn text was NOT
+  checked; scanned-image PDFs with no OCR text are REVIEW.
+- Pixel steganography: PNG/BMP/PPM-PGM/uncompressed-TIFF pixels decoded in
+  memory (bounded) with LSB hidden-text/payload detection. JPEG/WebP/GIF
+  DCT/palette stego and AVIF/HEIC/JXL remain explicit limits (unscanned
+  findings, never silent).
+- Archives: ZIP64, TAR GNU-longname/pax/base-256 sizes, TAR.ZST/zstd
+  (when the Node build supports it), ISO9660 + CAB name listings with
+  risk flags, optional bsdtar list-only pass for 7z/RAR/bzip2/xz.
+  Contents that cannot be scanned are always reported as such.
+- Coverage + UX: reports carry coverage (files/archives/PDFs/images/OCR),
+  duration, an explicit NOT-scanned list, and remediation hints; HTML/SARIF
+  include coverage. CLI: multiple scan paths, `--quiet`, `--max-findings`,
+  `--exclude`, `--no-hash`, `--fail-on`, `--color/--no-color`.
+- Performance: identical-line memoization, multi-line/decode gates.
+- Deep structural inspection (`src/deep.js`, in memory, bounded, nothing
+  extracted or executed): ZIP/JAR/Office and TAR/TAR.GZ entry scanning with
+  zip-slip, link-entry, encrypted-entry, entry/total-size, expansion-ratio
+  and nesting limits; PDF text/metadata extraction + active-content flags;
+  PNG/JPEG/GIF/WebP metadata (EXIF/XMP/comments/text chunks) extraction and
+  appended-data detection. Unsupported formats (7z/RAR/bzip2/xz) are
+  reported unscanned, never silently passed.
+- MCP tool pinning: `tools pin|verify|inventory` — hash-pinned tool
+  definitions detect rug-pull changes; cross-server same/near-identical
+  tool-name shadowing is flagged in scans and inventory checks.
+- `provenance` command: offline by default and explicitly unverified;
+  `--online` checks npm/PyPI dependency existence and npm provenance
+  attestations/signatures.
+- Paraphrase/semantic manipulation rules plus a paragraph-level composite
+  (secrecy + secret transfer/approval bypass).
+- Honest remaining limits documented in README: OCR needs local
+  tesseract, JPEG/WebP/GIF pixel stego is not decoded, novel wording can
+  evade static rules, pinning proves change not safety. No zero-bypass claim.
+- New defensive categories: agent lifecycle hooks and auto-exec config,
+  MCP auto-enable, model-API endpoint redirection, mutable remote
+  instructions (rug pull), persistent memory/identity poisoning, tool
+  shadowing and schema context-smuggling fields, read-only annotation
+  mismatch, MCP sampling/elicitation/roots capabilities, local-HTTP MCP,
+  all-interface binds and wildcard CORS, cloud-metadata (SSRF) endpoints,
+  token passthrough, user social-engineering, false official-endorsement
+  claims, active SVG, CI secret-exposure trigger shapes, unpinned CI actions.
+- Structural checks: shipped .env/credential/key files, deceptive or
+  case-colliding filenames, double extensions, duplicate frontmatter keys,
+  YAML tags/anchors in frontmatter, over-long trigger-stuffed descriptions.
+- Decoding: chunked/base64url, quoted-printable, signalled ROT13, punycode;
+  UTF-16 text files are decoded and scanned; oversized text files are
+  head+tail scanned instead of skipped.
+
 ## 1.2.0 — 2026-12-23
 - SARIF 2.1.0 output (`--sarif <file>`) for GitHub code scanning.
 - `skillhold rules` lists every detection rule with severity.

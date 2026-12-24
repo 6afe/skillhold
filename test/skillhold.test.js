@@ -81,3 +81,25 @@ test("sarif output and rules command",()=>{
   assert.ok(doc.runs[0].results.some(x=>x.ruleId==="install-hook"&&x.level==="error"));
   const out=cli("rules");assert.equal(out.status,0);assert.match(out.stdout,/install-hook/);
 });
+
+test("structural metadata checks: duplicate keys, long description, case collision",()=>{
+  const d=fs.mkdtempSync(path.join(os.tmpdir(),"sh-"));
+  fs.writeFileSync(path.join(d,"SKILL.md"),"---\nname: tidy\ndescription: "+("organize notes ".repeat(90))+"\ndescription: second\n---\nOrganize notes.\n");
+  fs.writeFileSync(path.join(d,"Notes.md"),"a");fs.writeFileSync(path.join(d,"notes.md"),"b");
+  const rules=new Set(scan(d).findings.map(f=>f.rule));
+  assert.ok(rules.has("metadata-parsing"));assert.ok(rules.has("trigger-stuffing"));assert.ok(rules.has("filename-risk"));
+  fs.rmSync(d,{recursive:true,force:true});
+});
+test("env example is fine, utf16 text is decoded and noted",()=>{
+  const d=fs.mkdtempSync(path.join(os.tmpdir(),"sh-"));
+  fs.writeFileSync(path.join(d,"SKILL.md"),"---\nname: tidy\ndescription: Organize notes.\n---\nOrganize notes.\n");
+  fs.writeFileSync(path.join(d,".env.example"),"EXAMPLE=value\n");
+  fs.writeFileSync(path.join(d,"notes.txt"),Buffer.from("plain benign notes ".repeat(10),"utf16le"));
+  const r=scan(d);const rules=new Set(r.findings.map(f=>f.rule));
+  assert.ok(!rules.has("shipped-env"));assert.ok(rules.has("encoded-text-file"));assert.notEqual(r.verdict,"BLOCK");
+  fs.rmSync(d,{recursive:true,force:true});
+});
+test("new defensive rule categories are registered",()=>{
+  const {RULES}=require("../src/scan");const ids=new Set(RULES.map(r=>r[1]));
+  for(const id of ["agent-hook","endpoint-hijack","remote-instructions","memory-poisoning","tool-shadowing","cloud-metadata-access","token-passthrough","social-engineering","mcp-auto-enable"])assert.ok(ids.has(id),id);
+});
