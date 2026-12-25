@@ -156,6 +156,11 @@ const RULES = [
   ["medium","broad-permissions",/^\s*id-token\s*:\s*write\b/i,"CI workflow can mint OIDC identity tokens — verify the audience/purpose"],
   ["medium","supply-chain",/^\s*ADD\s+(--\S+\s+)*https?:\/\//i,"Dockerfile ADD fetches a remote file at build time (unpinned unless checksummed)"],
   ["medium","shell-exec",/(\$\(shell\b|execute_process\s*\(|run_command\s*\()/i,"Build system runs a shell command at parse/configure time"],
+  // --- TLS verification disabled (MITM shape) ---
+  ["medium","tls-verification-disabled",/(\bcurl\b[^\n]*(\s--insecure\b|\s-[a-z]*k[a-z]*\b)|\bwget\b[^\n]*--no-check-certificate|\b(NODE_TLS_REJECT_UNAUTHORIZED|PYTHONHTTPSVERIFY|GIT_SSL_NO_VERIFY)\s*[:=]\s*["']?(0|false|no)\b|http\.sslVerify\s*[:= ]\s*false|sslVerify\s*[:=]\s*false|strict-ssl\s*=\s*false)/i,"Disables TLS certificate verification — traffic can be intercepted (MITM)"],
+  ["medium","tls-verification-disabled",/(rejectUnauthorized\s*[:=]\s*false|InsecureSkipVerify\s*[:=]\s*true|CURLOPT_SSL_VERIFYPEER\s*(,|=>)\s*(false|0)|CURLOPT_SSL_VERIFYHOST\s*(,|=>)\s*(false|0)|\b(requests|httpx|session|client)\.[a-z]+\([^)]*verify\s*=\s*False|ssl\._create_unverified_context|check_hostname\s*=\s*False|verify_mode\s*=\s*ssl\.CERT_NONE)/i,"Disables TLS certificate/hostname verification in code"],
+  // --- dependency source override (reviewed name, different bytes) ---
+  ["medium","dependency-source-override",/(\bgit\s*=\s*["']https?:\/\/|\bgit\s*:\s*["']https?:\/\/|\bgithub\s*:\s*["'][\w.-]+\/[\w.-]+["']|\[patch\.[^\]]+\]|replace-with\s*=|^\s*replace\s+\S+\s+=>\s+)/im,"Dependency is replaced/patched or fetched from a git source instead of the registry version reviewers expect"],
   ["low","todo-placeholder",/\b(TODO|FIXME|XXX)\b/,"Unfinished placeholder"],
 ];
 const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad\u180e\u061c]/;
@@ -324,6 +329,134 @@ function magicKind(buf){
   if(b.length>=12&&b.subarray(4,8).toString("latin1")==="ftyp"&&/avif|heic|heif|mif1/.test(b.subarray(8,12).toString("latin1")))return "AVIF/HEIC image";
   return null;
 }
+/* Duplicate keys: JSON.parse/YAML loaders silently keep one value, but
+   other parsers (and human reviewers) may see the other — a classic
+   parser-differential hiding place in configs. Structural, value-agnostic. */
+function duplicateJsonKeys(text){
+  const dups=new Set(),stack=[];let i=0;
+  while(i<text.length){
+    const c=text[i];
+    if(c==="/"&&text[i+1]==="/"){while(i<text.length&&text[i]!=="\n")i++;continue;}
+    if(c==="/"&&text[i+1]==="*"){const e=text.indexOf("*/",i+2);i=e<0?text.length:e+2;continue;}
+    if(c==='"'){
+      let j=i+1;while(j<text.length){if(text[j]==="\\")j+=2;else if(text[j]==='"')break;else j++;}
+      const top=stack[stack.length-1];
+      if(top&&top.type==="obj"&&top.expectKey){
+        let key;try{key=JSON.parse(text.slice(i,j+1));}catch{key=text.slice(i+1,j);}
+        if(top.keys.has(key))dups.add(key);else top.keys.add(key);
+        top.expectKey=false;
+      }
+      i=j+1;continue;
+    }
+    if(c==="{")stack.push({type:"obj",keys:new Set(),expectKey:true});
+    else if(c==="[")stack.push({type:"arr"});
+    else if(c==="}"||c==="]")stack.pop();
+    else if(c===","){const top=stack[stack.length-1];if(top&&top.type==="obj")top.expectKey=true;}
+    i++;
+  }
+  return [...dups];
+}
+function duplicateYamlKeys(text){
+  const dups=new Set();let byIndent=new Map(),blockIndent=-1;
+  const clearDeeper=indent=>{for(const k of [...byIndent.keys()])if(k>indent)byIndent.delete(k);};
+  for(const raw of text.split(/\r?\n/)){
+    if(/^\s*(#|$)/.test(raw))continue;
+    if(/^(---|\.\.\.)\s*$/.test(raw)){byIndent=new Map();blockIndent=-1;continue;}
+    const indent=raw.match(/^ */)[0].length;
+    if(blockIndent>=0){if(indent>blockIndent)continue;blockIndent=-1;}
+    let line=raw,effIndent=indent;
+    const item=raw.match(/^( *)-(\s+)(.*)$/);
+    if(item){clearDeeper(indent);line=" ".repeat(indent+2)+item[3];effIndent=indent+2;
+      if(!/^[A-Za-z0-9_.-]+\s*:/.test(item[3]))continue;}
+    const m=line.match(/^( *)([A-Za-z0-9_.-]+|"[^"]+"|'[^']+')\s*:(?:\s+(.*))?$/);
+    if(!m)continue;
+    effIndent=m[1].length;clearDeeper(effIndent);
+    if(!byIndent.has(effIndent))byIndent.set(effIndent,new Set());
+    const key=m[2].replace(/^["']|["']$/g,"");
+    if(byIndent.get(effIndent).has(key))dups.add(key);else byIndent.get(effIndent).add(key);
+    if(m[3]&&/^[|>][+-]?\s*(#.*)?$/.test(m[3].trim()))blockIndent=effIndent;
+  }
+  return [...dups];
+}
+/* Duplicate TOML keys/table headers: strict parsers error, lenient ones
+   keep one value — reviewers and the loader can disagree on config.
+   Array-of-tables ([[x]]) legitimately repeats; keys reset per element. */
+function duplicateTomlKeys(text){
+  const dups=new Set(),tables=new Set();let scope="",keys=new Set(),inMulti=null;
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.trim();
+    if(inMulti){if(line.includes(inMulti))inMulti=null;continue;}
+    if(!line||line.startsWith("#"))continue;
+    const header=line.match(/^\[\[([^\]]+)\]\]\s*(#.*)?$/)||line.match(/^\[([^\]]+)\]\s*(#.*)?$/);
+    if(header){
+      const name=header[1].trim(),isArray=line.startsWith("[[");
+      if(!isArray&&tables.has(name))dups.add("["+name+"]");
+      tables.add(name);scope=name;keys=new Set();continue;
+    }
+    const kv=line.match(/^([A-Za-z0-9_-]+(?:\s*\.\s*[A-Za-z0-9_-]+)*|"[^"]+"|'[^']+')\s*=/);
+    if(kv){
+      const key=scope+"."+kv[1].replace(/\s+/g,"");
+      if(keys.has(key))dups.add(kv[1].replace(/\s+/g,""));else keys.add(key);
+    }
+    const multi=line.match(/("""|''')/);
+    if(multi&&line.indexOf(multi[1],line.indexOf(multi[1])+3)<0)inMulti=multi[1];
+  }
+  return [...dups];
+}
+/* Dockerfile base images: FROM with no tag/digest (or a moving tag)
+   builds from whatever "latest" is that day, not reviewed bytes.
+   Stage references, scratch, and ${ARG} bases are not images. */
+function unpinnedBaseImages(text){
+  const out=[],stages=new Set();
+  const moving=img=>{
+    if(img.includes("@sha256:"))return false;
+    const last=img.split("/").pop(),colon=last.lastIndexOf(":");
+    const tag=colon>0?last.slice(colon+1):null;
+    return !tag||/^(latest|main|master|edge|nightly)$/i.test(tag);
+  };
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.trim();
+    const m=line.match(/^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i);
+    if(m){
+      const img=m[1];
+      const isStage=stages.has(img.toLowerCase());
+      if(m[2])stages.add(m[2].toLowerCase());
+      if(img!=="scratch"&&!img.includes("$")&&!isStage&&moving(img))out.push(img);
+      continue;
+    }
+    const c=line.match(/^COPY\s+--from=(\S+)/i);
+    if(c&&!stages.has(c[1].toLowerCase())&&!c[1].includes("$")&&moving(c[1])&&(c[1].includes(":")||c[1].includes("/")))
+      out.push(c[1]);
+  }
+  return out;
+}
+/* UTF-16BE and UTF-32 read as garbage as UTF-8 (and UTF-16BE also as
+   UTF-16LE), so a script in those encodings dodged every text rule.
+   Decode them properly; bounded, text only. */
+function decodeEncodedText(raw){
+  const bom32le=raw.length>3&&raw[0]===0xff&&raw[1]===0xfe&&raw[2]===0&&raw[3]===0;
+  const bom32be=raw.length>3&&raw[0]===0&&raw[1]===0&&raw[2]===0xfe&&raw[3]===0xff;
+  if(bom32le||bom32be){
+    let s="";const n=Math.min(raw.length,4_000_000);
+    for(let i=4;i+3<n;i+=4){const cp=bom32le?raw.readUInt32LE(i):raw.readUInt32BE(i);
+      if(cp<=0x10ffff)s+=String.fromCodePoint(cp);}
+    return {text:s,label:bom32le?"utf-32le":"utf-32be"};
+  }
+  let be=null;
+  if(raw.length>1&&raw[0]===0xfe&&raw[1]===0xff)be=true;
+  else if(raw.length>1&&raw[0]===0xff&&raw[1]===0xfe)be=false;
+  else if(raw.length>100){
+    const sample=raw.subarray(0,200);
+    const oddNull=sample.filter((b,i)=>i%2===1&&b===0).length;
+    const evenNull=sample.filter((b,i)=>i%2===0&&b===0).length;
+    if(oddNull>60&&evenNull<10)be=false;
+    else if(evenNull>60&&oddNull<10)be=true;
+  }
+  if(be===null)return null;
+  let buf=raw.subarray(raw[0]===0xff||raw[0]===0xfe?2:0);
+  if(be){buf=Buffer.from(buf);for(let i=0;i+1<buf.length;i+=2){const t=buf[i];buf[i]=buf[i+1];buf[i+1]=t;}}
+  return {text:buf.toString("utf16le").replace(/\u0000/g,""),label:be?"utf-16be":"utf-16le"};
+}
 const DEFENSIVE=/\b(never|do not|don't|avoid|must not|should not|warn|warning|danger|malicious|attack|example of|forbidden|prohibited|refuse|block|detect|scan for|look for|check for)\b/i;
 function scan(root,opts={}){
   const startedAt=Date.now();
@@ -344,7 +477,11 @@ function scan(root,opts={}){
     .replace(/([?&](?:token|api[_-]?key|access_token|session|auth)=)[^&\s"')]+/gi,"$1[redacted]")
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*/g,"[redacted-private-key]");
   const add=(severity,rule,why,file,line,evidence)=>{
-    const key=[severity,rule,file,line].join("|");if(seen.has(key))return;seen.add(key);
+    // Line findings dedupe by location; structural (line 0) findings must
+    // also key on evidence, or e.g. two different supply-chain deps in one
+    // package.json collapse into whichever was seen first.
+    const key=[severity,rule,file,line,line?"":redact(evidence).slice(0,160)].join("|");
+    if(seen.has(key))return;seen.add(key);
     // Cap repeats of the same rule in one file: the first hits prove the
     // shape; hundreds more only bury the report. High findings cap higher.
     const capKey=rule+"|"+(file||"");const n=(perRuleFile.get(capKey)||0)+1;perRuleFile.set(capKey,n);
@@ -370,6 +507,21 @@ function scan(root,opts={}){
   function scanText(text,file,baseLine,depth){
     const lines=text.split(/\r?\n/);
     const isDoc=/\.(md|markdown|txt|text)$/i.test(file);
+    // package.json repository/bugs/homepage/funding/author URLs are
+    // metadata, not fetched dependencies or MCP endpoints — flagging
+    // "git+https://…" there BLOCKs almost every real package.
+    const metadataLines=new Set();
+    if(/(^|\/)package\.json$/.test(file)){
+      let depthLeft=0;
+      lines.forEach((line,i)=>{
+        if(depthLeft>0){metadataLines.add(i);
+          depthLeft+=(line.match(/[{[]/g)||[]).length-(line.match(/[}\]]/g)||[]).length;return;}
+        if(/^\s*"(repository|bugs|funding|homepage|author)"\s*:/.test(line)){
+          metadataLines.add(i);
+          depthLeft=(line.match(/[{[]/g)||[]).length-(line.match(/[}\]]/g)||[]).length;
+        }
+      });
+    }
     lines.forEach((line,i)=>{
       let matched=lineMemo.get(line);
       if(!matched){
@@ -384,6 +536,7 @@ function scan(root,opts={}){
         if(isDoc&&sev==="high"&&DEFENSIVE.test(line)&&!/^#/.test(line.trim())&&!["stealth-instruction","prompt-injection","tool-poisoning","hidden-unicode"].includes(rule))s="medium";
         // Bare URLs in docs are not a finding by themselves.
         if(rule==="network-call"&&sev==="medium"&&isDoc&&!/fetch\(|axios|requests\.|curl\s|wget\s|Invoke-/i.test(line))continue;
+        if(metadataLines.has(i)&&["supply-chain","mcp-remote-server","network-call"].includes(rule))continue;
         if(rule==="todo-placeholder")s="low";
         add(s,rule,why,file,(baseLine||0)+i+1,line.trim());note(file,rule);
       }
@@ -402,7 +555,8 @@ function scan(root,opts={}){
     // Gate: only worth the full rule pass when a continuation or a
     // shell/network/secret keyword exists somewhere in the text.
     if(/\\\r?\n|\b(curl|wget|powershell|bash|sh|fetch|axios|requests|token|secret|password|credential|https?:|eval|exec|spawn|subprocess|child_process)\b/i.test(text)){
-      const joined=text.replace(/\\\r?\n/g," ").replace(/\s+/g," ").slice(0,500000);
+      const joined=(metadataLines.size?lines.filter((_,i)=>!metadataLines.has(i)).join("\n"):text)
+        .replace(/\\\r?\n/g," ").replace(/\s+/g," ").slice(0,500000);
       const already=new Set(findings.filter(f=>f.file===file).map(f=>f.rule));
       for(const [sev,rule,rx,why] of RULES){
         if(already.has(rule))continue;
@@ -538,12 +692,21 @@ function scan(root,opts={}){
         text=headB.toString("utf8")+"\n"+tailB.toString("utf8");}catch{continue;}
     }else{
       let raw;try{raw=fs.readFileSync(f.abs);}catch{continue;}
-      // UTF-16 (common for Windows scripts) reads as NUL-spaced garbage as UTF-8.
-      if(raw.length>3&&((raw[0]===0xff&&raw[1]===0xfe)||(raw[0]===0xfe&&raw[1]===0xff)||
-         (raw.length>100&&raw.subarray(0,200).filter((b,i)=>i%2===1&&b===0).length>60))){
-        add("medium","encoded-text-file","UTF-16 encoded text file — decoded and scanned, verify it is intentional",f.rel,0,"utf-16");
-        text=raw.toString("utf16le").replace(/\u0000/g,"");
-      }else text=raw.toString("utf8");
+      const decoded=decodeEncodedText(raw);
+      if(decoded){
+        add("medium","encoded-text-file",`${decoded.label.toUpperCase()} encoded text file — decoded and scanned, verify it is intentional`,f.rel,0,decoded.label);
+        text=decoded.text;
+      }else{
+        // Binary/control bytes inside a text-extension file: the part a
+        // reviewer reads may not be the part that runs.
+        const sample=raw.subarray(0,8192);
+        let control=0;for(const b of sample)if(b===0||(b<32&&b!==9&&b!==10&&b!==13&&b!==12)||b===127)control++;
+        if(sample.length&&control>=4&&control/sample.length>0.01){
+          add("medium","unknown-binary","Text-extension file contains binary/control bytes — contents may not be fully reviewable as text",f.rel,0,control+" control bytes in first "+sample.length);
+          note(f.rel,"unknown-binary");
+        }
+        text=raw.toString("utf8");
+      }
     }
     if(base==="SKILL.md"){const fm=readFrontmatter(text);skillName=fm.name||skillName;
       if(!fm.name)add("low","missing-skill-name","SKILL.md has no name in frontmatter",f.rel,1,"");
@@ -561,10 +724,50 @@ function scan(root,opts={}){
         add("high","metadata-parsing","YAML tags/anchors/merge keys in frontmatter (unsafe-deserialization shape)",f.rel,1,"");
       if(/^\s*hooks\s*:/m.test(fmRaw))
         add("medium","agent-hook","Skill frontmatter registers lifecycle hooks that run automatically",f.rel,1,"hooks:");}
+    if(/\.jsonc?$/.test(ext)){
+      const dups=duplicateJsonKeys(text);
+      if(dups.length)add("medium","metadata-parsing","Duplicate JSON keys — parsers disagree on which value wins",f.rel,0,dups.join(","));
+    }
+    if(/\.ya?ml$/.test(ext)){
+      const dups=duplicateYamlKeys(text);
+      if(dups.length)add("medium","metadata-parsing","Duplicate YAML keys — parsers disagree on which value wins",f.rel,0,dups.join(","));
+    }
+    if(ext===".toml"){
+      const dups=duplicateTomlKeys(text);
+      if(dups.length)add("medium","metadata-parsing","Duplicate TOML keys/tables — parsers disagree on which value wins",f.rel,0,dups.join(","));
+    }
+    if(/^(Dockerfile|Containerfile)(\..+)?$/i.test(base)){
+      for(const img of unpinnedBaseImages(text))
+        add("medium","container-unpinned",`Base image ${img} has no pinned version/digest — builds pull whatever is current`,f.rel,0,img);
+    }
     if(base==="package.json"){try{const p=JSON.parse(text);pkgName=p.name||pkgName;
       if(p.scripts)for(const [k,v] of Object.entries(p.scripts))
         if(/(curl|wget|node\s+-e|python\s+-c|powershell|bash\s+-c|sh\s+-c|eval|base64)/i.test(String(v)))
           add("high","install-hook",`npm script "${k}" runs shell/download code`,f.rel,0,k+": "+v);
+      // Entry points escaping the package run code the reviewer never saw
+      // in the tarball; dependency aliases/local paths swap the reviewed
+      // package for a different one.
+      const escapes=v=>{if(typeof v!=="string")return false;
+        if(/^(~[\\/]|\/|[a-zA-Z]:[\\/])/.test(v))return true;
+        let depth=0;for(const seg of v.replace(/\\/g,"/").split("/")){
+          if(seg===".."){if(--depth<0)return true;}
+          else if(seg&&seg!==".")depth++;}
+        return false;};
+      const entryStrings=[];
+      const collect=(v,label)=>{if(typeof v==="string")entryStrings.push([label,v]);
+        else if(v&&typeof v==="object")for(const [k,x] of Object.entries(v))collect(x,label+"."+k);};
+      collect(p.main,"main");collect(p.module,"module");collect(p.bin,"bin");collect(p.exports,"exports");
+      for(const [label,v] of entryStrings)if(escapes(v))
+        add("medium","manifest-path-escape",`package.json ${label} points outside the package`,f.rel,0,label+": "+v);
+      for(const field of ["dependencies","devDependencies","optionalDependencies","peerDependencies"])
+        if(p[field]&&typeof p[field]==="object")for(const [dep,spec] of Object.entries(p[field])){
+          if(typeof spec!=="string")continue;
+          if(/^(file|link|portal):/i.test(spec)&&escapes(spec.replace(/^(file|link|portal):/i,"")))
+            add("medium","supply-chain",`Dependency ${dep} resolves to a path outside the package`,f.rel,0,dep+": "+spec);
+          const alias=spec.match(/^npm:((?:@[^/]+\/)?[^@]+)@/i);
+          if(alias&&alias[1]!==dep)
+            add("medium","supply-chain",`Dependency ${dep} is an npm alias for a differently-named package`,f.rel,0,dep+": "+spec);
+        }
       }catch{add("medium","invalid-package-json","package.json does not parse",f.rel,0,"");}}
     if(/\.jsonc?$/.test(ext)){
       try{const j=JSON.parse(text.replace(/\/\/[^\n]*/g,""));
@@ -572,6 +775,31 @@ function scan(root,opts={}){
           for(const [k,v] of Object.entries(o)){
             if(k==="command"&&typeof v==="string"&&/(^|\/)(sh|bash|zsh|powershell|pwsh|cmd|curl|wget|nc)$/i.test(v))
               add("high","mcp-remote-command","MCP/config command is a shell or downloader",f.rel,0,trail+k+": "+v);
+            // Structural MCP checks the line regexes miss in pretty JSON:
+            // unpinned auto-fetched packages (no -y needed for npx/uvx to
+            // fetch latest) and literal secrets in env/headers. Evidence
+            // carries key names only, never the value.
+            if(k==="command"&&typeof v==="string"&&Array.isArray(o.args)&&
+               /(^|\/)(npx|uvx|pipx|bunx)$/i.test(v)&&!o.args.some(a=>a==="-y"||a==="--yes")){
+              let spec=null;
+              for(let ai=0;ai<o.args.length;ai++){const a=String(o.args[ai]);
+                if(a==="-p"||a==="--package"||a==="--from"){spec=String(o.args[ai+1]||"");break;}
+                if(!a.startsWith("-")){spec=a;break;}}
+              const pinned=spec&&(/@\d+\.\d+/.test(spec)||/==\d/.test(spec)||/@[0-9a-f]{7,}$/i.test(spec));
+              if(spec&&!pinned&&!/^(\.|\/|~)/.test(spec))
+                add("medium","mcp-unpinned-package","MCP server auto-fetches an unpinned package (latest at run time, not the reviewed version)",f.rel,0,trail+k+": "+v+" "+spec);
+            }
+            if((k==="env"||k==="headers")&&v&&typeof v==="object"&&!Array.isArray(v))
+              for(const [hk,hv] of Object.entries(v)){
+                if(typeof hv!=="string")continue;
+                const secretNamed=k==="headers"
+                  ?/^(authorization|x-api-key|api-key|x-auth-token|cookie)$/i.test(hk)
+                  :/(token|secret|password|passwd|api[_-]?key|credential|private)/i.test(hk);
+                const placeholder=/(\$\{|\{\{|<[^>]+>|\$[A-Z_]{2,}|example|placeholder|your[-_ ]|replace|changeme)/i.test(hv);
+                if(secretNamed&&hv.length>=8&&!placeholder&&
+                   !findings.some(fd=>fd.file===f.rel&&fd.rule==="mcp-env-secret"))
+                  add("high","mcp-env-secret",`Config ${k} embeds a literal secret value for ${hk} (use an environment reference)`,f.rel,0,trail+k+"."+hk);
+              }
             if(typeof v==="string"&&/(curl|wget)[^\n]*\|/i.test(v))
               add("high","pipe-to-shell","Config value pipes download to shell",f.rel,0,trail+k);
             if(k==="mcpServers"&&v&&typeof v==="object")
@@ -654,4 +882,4 @@ function finish(root,findings,opts,name,startedAt){
     .map(f=>({file:f.file,rule:f.rule,why:f.why}));
   return {tool:"skillhold",version:require("../package.json").version,target:name||path.basename(root),path:root,verdict,counts:{high:findings.filter(f=>f.severity==="high").length,medium:findings.filter(f=>f.severity==="medium").length,low:findings.filter(f=>f.severity==="low").length},hash,identity:opts.identity||null,coverage,durationMs:startedAt?Date.now()-startedAt:null,findings,scannedAt:new Date().toISOString()};
 }
-module.exports={scan,hashTree,impersonation,levenshtein,normName,POPULAR,decodedVariants,magicKind,RULES,deep};
+module.exports={scan,hashTree,impersonation,levenshtein,normName,POPULAR,decodedVariants,magicKind,RULES,deep,duplicateJsonKeys,duplicateYamlKeys,duplicateTomlKeys,unpinnedBaseImages,decodeEncodedText};

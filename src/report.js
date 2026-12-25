@@ -38,6 +38,8 @@ const FIX={
   "model-deserialization":"Use safetensors and weights_only loading; never trust_remote_code.",
   "model-file":"Verify the model source and pin its hash before loading.",
   "hardcoded-secret":"Remove the embedded credential and rotate it; load secrets from the environment.",
+  "tls-verification-disabled":"Re-enable TLS verification; pin a CA bundle for private endpoints instead.",
+  "dependency-source-override":"Use the registry release, or pin the replacement by commit/hash and say why.",
   "unicode-evasion":"Rewrite the text in plain characters so reviewers see exactly what the agent reads.",
 };
 function coverageLine(r){

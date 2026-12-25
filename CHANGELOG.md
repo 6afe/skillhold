@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.3.1 — 2026-12-25
+- Added `mcpName` for MCP registry listing.
+- TLS verification disabled is REVIEW: `curl -k`/`--insecure`,
+  `wget --no-check-certificate`, `NODE_TLS_REJECT_UNAUTHORIZED=0` and
+  friends, `rejectUnauthorized:false`, `InsecureSkipVerify:true`,
+  `requests…verify=False`, `strict-ssl=false`, `http.sslVerify false`.
+  Verified calls (`verify=True`, `rejectUnauthorized:true`) stay clean.
+- Dependency source overrides are REVIEW: Cargo `git = "https://…"`,
+  `[patch.…]`/`replace-with`, Gemfile `git:`/`github:` sources, and
+  go.mod `replace … => …` — the reviewed name resolving to different
+  bytes than the registry release. Registry-pinned deps stay clean.
+- Duplicate TOML keys/table headers join the JSON/YAML parser-
+  differential checks (`[[array-of-tables]]` repeats and multiline
+  strings stay clean); Dockerfile/Containerfile `FROM` with no tag or a
+  moving tag (`latest`/`main`/…) and `COPY --from=<moving image>` are
+  REVIEW, while pinned tags/digests, stage references, `scratch`, and
+  `${ARG}` bases stay clean.
+- Tests: 59/59, benign/structural fixtures only. Not published; no
+  zero-bypass claim.
+- Structural parser-differential checks: duplicate keys in JSON/YAML
+  configs are REVIEW (parsers disagree on which value wins); distinct
+  nested/list keys and YAML block scalars stay clean.
+- Manifest shapes: package.json entry points (`main`/`module`/`bin`/
+  `exports`) escaping the package, dependencies resolving to local paths
+  outside it, and npm aliases for differently-named packages are REVIEW.
+  Metadata URLs (`repository`/`bugs`/`homepage`/`funding`/`author`) no
+  longer BLOCK as if they were fetched dependencies or MCP endpoints.
+- MCP configs in pretty JSON: unpinned auto-fetched packages are flagged
+  even without `-y` (pinned `pkg@1.2.3` stays clean), and literal secret
+  values in `env`/`headers` are flagged by key name only — evidence never
+  re-publishes the value; `${VAR}` references stay clean.
+- Encodings: UTF-16BE and UTF-32 text files are decoded and scanned
+  (previously read as garbage and effectively skipped); binary/control
+  bytes inside a text-extension file are reported, never silent.
+- Distinct structural findings in one file no longer collapse into the
+  first one seen.
+
 ## 1.3.0 — 2026-12-24
 - Unicode/hidden-content evasion: mathematical-bold/fullwidth/circled
   letters are re-scanned in NFKC form (`unicode-evasion` when that
