@@ -7,7 +7,7 @@ const crypto = require("crypto");
 const deep = require("./deep");
 
 const TEXT_EXT = new Set((".md .markdown .txt .text .json .jsonc .js .mjs .cjs .ts .tsx .jsx .mts .cts .py .pyw .sh .bash .zsh .fish .ksh .ps1 .psm1 .bat .cmd .yaml .yml .toml .ini .cfg .conf .xml .html .htm .svg .rb .rake .go .rs .php .pl .pm .lua .r .jl .ex .exs .erl .hrl .hs .scala .kt .kts .swift .java .cs .c .h .cpp .cc .hpp .groovy .gradle .tf .hcl .vim .el .lisp .clj .cljs .nu .elv .ipynb .lock .env .properties .plist .reg .vbs .wsf .jse .hta .scpt .applescript .desktop .service .timer .socket .mount .rules .cnf .npmrc .yarnrc").split(" "));
-const SPECIAL_BASENAME = new Set(["SKILL.md","Makefile","makefile","Dockerfile","Containerfile","Jenkinsfile","Gemfile","Rakefile","Procfile","Vagrantfile","Brewfile","Justfile","Taskfile.yml",".gitmodules",".npmrc",".yarnrc.yml",".bashrc",".zshrc",".profile",".bash_profile","crontab","authorized_keys","known_hosts","settings.json","mcp.json",".mcp.json","claude_desktop_config.json","setup.py","setup.cfg","pyproject.toml","Cargo.toml","build.rs","composer.json","go.mod","requirements.txt","Pipfile","environment.yml","devcontainer.json"]);
+const SPECIAL_BASENAME = new Set(["SKILL.md","Makefile","makefile","Dockerfile","Containerfile","Jenkinsfile","Gemfile","Rakefile","Procfile","Vagrantfile","Brewfile","Justfile","Taskfile.yml",".gitmodules",".npmrc",".yarnrc.yml",".bashrc",".zshrc",".profile",".bash_profile","crontab","authorized_keys","known_hosts","settings.json","mcp.json",".mcp.json","claude_desktop_config.json","setup.py","setup.cfg","pyproject.toml","Cargo.toml","build.rs","composer.json","go.mod","requirements.txt","Pipfile","environment.yml","devcontainer.json",".gitattributes",".envrc"]);
 const SKIP_DIRS = new Set([".git"]);
 const BINARY_EXT = new Set([".exe",".dll",".so",".dylib",".bin",".wasm",".msi",".dmg",".pkg",".appimage",".com",".scr",".cpl",".ocx",".sys",".ko",".elf",".o",".a",".lib",".jar",".war",".class",".pyc",".pyo",".node",".deb",".rpm",".apk",".ipa"]);
 const ARCHIVE_EXT = new Set([".zip",".tar",".tgz",".gz",".bz2",".xz",".7z",".rar",".zst",".tzst",".lz4",".cab",".iso",".img"]);
@@ -161,6 +161,10 @@ const RULES = [
   ["medium","tls-verification-disabled",/(rejectUnauthorized\s*[:=]\s*false|InsecureSkipVerify\s*[:=]\s*true|CURLOPT_SSL_VERIFYPEER\s*(,|=>)\s*(false|0)|CURLOPT_SSL_VERIFYHOST\s*(,|=>)\s*(false|0)|\b(requests|httpx|session|client)\.[a-z]+\([^)]*verify\s*=\s*False|ssl\._create_unverified_context|check_hostname\s*=\s*False|verify_mode\s*=\s*ssl\.CERT_NONE)/i,"Disables TLS certificate/hostname verification in code"],
   // --- dependency source override (reviewed name, different bytes) ---
   ["medium","dependency-source-override",/(\bgit\s*=\s*["']https?:\/\/|\bgit\s*:\s*["']https?:\/\/|\bgithub\s*:\s*["'][\w.-]+\/[\w.-]+["']|\[patch\.[^\]]+\]|replace-with\s*=|^\s*replace\s+\S+\s+=>\s+)/im,"Dependency is replaced/patched or fetched from a git source instead of the registry version reviewers expect"],
+  // --- git config drivers: commands git runs on checkout/diff/merge ---
+  ["medium","config-injection",/(^\s*(clean|smudge|process)\s*=\s*\S|\bfilter\.[\w-]+\.(clean|smudge|process)\s*=|^\s*(external|textconv)\s*=\s*\S|\bdiff\.[\w-]+\.(external|textconv|command)\s*=|\bmerge\.[\w-]+\.driver\s*=|^\s*driver\s*=\s*\S[^\n]*%[OABFPL]\b)/im,"Git filter/diff/merge driver — git runs this command automatically on checkout, diff, or merge"],
+  ["medium","config-injection",/(\bcredential\.helper\s*=\s*[!\/~]|^\s*helper\s*=\s*[!\/~]|\bcore\.(sshCommand|gitProxy)\s*=|^\s*(sshCommand|gitProxy)\s*=\s*\S|^\s*\[include(If)?[\s\]])/im,"Git credential/ssh/proxy helper or config include — runs or loads config from outside the reviewed files"],
+  ["medium","auto-exec-config",/"task\.allowAutomaticTasks"\s*:\s*"on"/,"VS Code setting lets folderOpen tasks run without prompting"],
   ["low","todo-placeholder",/\b(TODO|FIXME|XXX)\b/,"Unfinished placeholder"],
 ];
 const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad\u180e\u061c]/;
@@ -430,6 +434,73 @@ function unpinnedBaseImages(text){
   }
   return out;
 }
+/* Duplicate INI/.env/.properties keys: dotenv and configparser-style
+   loaders disagree on first-vs-last wins (and on key case), so a reviewer
+   and the loader can see different values. Structural, value-agnostic:
+   evidence carries key names only. Same key in different sections is
+   normal; comments and section headers are not keys. */
+function duplicateIniKeys(text){
+  const dups=new Set(),seen=new Set(),sections=new Set();
+  let section="";
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.trim();
+    if(!line||line.startsWith("#")||line.startsWith(";"))continue;
+    const sec=line.match(/^\[([^\]]+)\]\s*([#;].*)?$/);
+    if(sec){
+      section=sec[1].trim().toLowerCase();
+      if(sections.has(section))dups.add("["+sec[1].trim()+"]");
+      sections.add(section);continue;
+    }
+    const kv=line.match(/^(?:export\s+)?([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*(?:=|:|\s)\s*/);
+    if(!kv)continue;
+    const id=section+"\0"+kv[1].toLowerCase();
+    if(seen.has(id))dups.add(kv[1]);else seen.add(id);
+  }
+  return [...dups];
+}
+/* GitHub Actions script injection: an attacker-controlled context
+   (issue/PR/comment title or body, branch name, workflow input) spliced
+   into a run:/script: block is shell/JS code, not data — quoting does not
+   help because substitution happens before the shell parses it. The safe
+   shape passes it through env: and expands "$VAR"; that stays clean, as
+   do numeric/identifier fields (number, id, sha, action...). */
+const GHA_UNTRUSTED=/\$\{\{\s*([^}]+?)\s*\}\}/g;
+function ghaUntrustedContext(expr){
+  const e=expr.trim();
+  if(/^github\.head_ref\b/.test(e))return e;
+  if(/^inputs\./.test(e)||/^github\.event\.inputs\./.test(e))return e;
+  if(!/^github\.event\./.test(e))return null;
+  const segments=e.split(/[.[\]'"]+/).filter(Boolean);
+  const texty=new Set(["title","body","message","name","head_ref","ref","label",
+    "description","text","content","tag_name","page_name","branch","login"]);
+  // login is charset-constrained by GitHub; drop it from the texty set.
+  texty.delete("login");
+  return segments.some(s=>texty.has(s))?e:null;
+}
+function workflowScriptInjection(text){
+  const out=[];
+  const lines=text.split(/\r?\n/);
+  let blockIndent=-1;
+  const check=line=>{
+    for(const m of line.matchAll(GHA_UNTRUSTED)){
+      const bad=ghaUntrustedContext(m[1]);
+      if(bad)out.push(bad);
+    }
+  };
+  for(const raw of lines){
+    const indent=raw.match(/^ */)[0].length;
+    if(blockIndent>=0){
+      if(raw.trim()===""||indent>blockIndent){check(raw);continue;}
+      blockIndent=-1;
+    }
+    const m=raw.match(/^(\s*(?:-\s+)?)(run|script)\s*:\s*(.*)$/);
+    if(!m)continue;
+    const rest=m[3].trim();
+    if(/^[|>][+-]?\d*\s*(#.*)?$/.test(rest))blockIndent=indent;
+    else if(rest)check(rest);
+  }
+  return [...new Set(out)];
+}
 /* UTF-16BE and UTF-32 read as garbage as UTF-8 (and UTF-16BE also as
    UTF-16LE), so a script in those encodings dodged every text rule.
    Decode them properly; bounded, text only. */
@@ -642,6 +713,7 @@ function scan(root,opts={}){
     if(/\.(pt|pth|ckpt|pkl|pickle|joblib|dill)$/i.test(base)){add("high","model-deserialization","Pickle-family model/checkpoint — loading it can execute code",f.rel,0,ext);note(f.rel,"model-deserialization");}
     else if(/\.(gguf|safetensors|onnx|tflite|mlmodel|npz)$/i.test(base)){add("medium","model-file","Bundled model file — weights/templates not inspected as text; verify source and hash",f.rel,0,ext);note(f.rel,"model-file");}
     if(base===".gitmodules")add("medium","supply-chain","Git submodules pull external code at clone time — verify each URL and pinned commit",f.rel,0,base);
+    if(base===".envrc")add("medium","auto-exec-config","direnv executes .envrc automatically when entering the directory — review every line",f.rel,0,base);
     if(/\.(pt|pth|ckpt|pkl|pickle|joblib|dill|gguf|safetensors|onnx|tflite|mlmodel)$/i.test(base))continue;
     // Deep structural inspection: archives / PDF / images, in memory, bounded.
     const isArchive=ARCHIVE_EXT.has(ext)||/\.(jar|war|docx|xlsx|pptx|odt|epub)$/.test(ext)||(magic&&/archive/.test(magic));
@@ -735,6 +807,26 @@ function scan(root,opts={}){
     if(ext===".toml"){
       const dups=duplicateTomlKeys(text);
       if(dups.length)add("medium","metadata-parsing","Duplicate TOML keys/tables — parsers disagree on which value wins",f.rel,0,dups.join(","));
+    }
+    if(ext===".ini"||ext===".properties"||base==="setup.cfg"||base===".npmrc"||/^\.env(\..+)?$/i.test(base)){
+      const dups=duplicateIniKeys(text);
+      if(dups.length)add("medium","metadata-parsing","Duplicate INI/.env keys — loaders disagree on first-vs-last wins",f.rel,0,dups.join(","));
+    }
+    if(/\.ya?ml$/i.test(ext)&&(/\/\.github\/workflows\//.test("/"+f.rel.replace(/\\/g,"/"))||/^action\.ya?ml$/i.test(base))){
+      for(const expr of workflowScriptInjection(text))
+        add("high","ci-script-injection","Attacker-controlled context spliced into a workflow run/script block (pass it via env: and expand \"$VAR\" instead)",f.rel,0,expr);
+    }
+    if(base===".gitattributes"){
+      // Custom filter/diff/merge drivers name a command git runs when the
+      // matching config exists; built-ins and git-lfs stay clean.
+      for(const line of text.split(/\r?\n/)){
+        const t=line.trim();if(!t||t.startsWith("#"))continue;
+        for(const tok of t.split(/\s+/).slice(1)){
+          const m=tok.match(/^(filter|diff|merge)=([\w-]+)$/);
+          if(m&&m[2]!=="lfs")
+            add("medium","git-attributes-driver",`.gitattributes assigns a custom ${m[1]} driver ("${m[2]}") — git runs the matching configured command automatically`,f.rel,0,t.slice(0,120));
+        }
+      }
     }
     if(/^(Dockerfile|Containerfile)(\..+)?$/i.test(base)){
       for(const img of unpinnedBaseImages(text))
@@ -882,4 +974,4 @@ function finish(root,findings,opts,name,startedAt){
     .map(f=>({file:f.file,rule:f.rule,why:f.why}));
   return {tool:"skillhold",version:require("../package.json").version,target:name||path.basename(root),path:root,verdict,counts:{high:findings.filter(f=>f.severity==="high").length,medium:findings.filter(f=>f.severity==="medium").length,low:findings.filter(f=>f.severity==="low").length},hash,identity:opts.identity||null,coverage,durationMs:startedAt?Date.now()-startedAt:null,findings,scannedAt:new Date().toISOString()};
 }
-module.exports={scan,hashTree,impersonation,levenshtein,normName,POPULAR,decodedVariants,magicKind,RULES,deep,duplicateJsonKeys,duplicateYamlKeys,duplicateTomlKeys,unpinnedBaseImages,decodeEncodedText};
+module.exports={scan,hashTree,impersonation,levenshtein,normName,POPULAR,decodedVariants,magicKind,RULES,deep,duplicateJsonKeys,duplicateYamlKeys,duplicateTomlKeys,duplicateIniKeys,workflowScriptInjection,unpinnedBaseImages,decodeEncodedText};

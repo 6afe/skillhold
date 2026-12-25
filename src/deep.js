@@ -26,6 +26,17 @@ function entryRisk(name){
   return null;
 }
 
+/* Duplicate archive entries (exact, or differing only by case): readers
+   disagree on first-vs-last wins and case-insensitive filesystems
+   overwrite, so the reviewed bytes may not be the extracted bytes. */
+function noteEntryName(out,seen,name){
+  const key=name.replace(/\\/g,"/").toLowerCase();
+  if(seen.has(key))
+    out.findings.push(finding("medium","duplicate-archive-entry",
+      "Archive contains the same entry path more than once (or differing only by case) — extractors disagree on which copy wins",name));
+  else seen.add(key);
+}
+
 /* ---------- Optional local OCR (tesseract if installed) ----------
    Zero-dependency core stays zero-dependency: OCR only runs when a local
    tesseract binary exists (or SKILLHOLD_TESSERACT points at one), never via
@@ -317,7 +328,7 @@ function inspectZip(buf,depth,out,opts={}){
   }
   if(count>LIMITS.maxEntries)
     out.findings.push(finding("medium","archive-limit",`Archive has ${count} entries; only first ${LIMITS.maxEntries} scanned`,""));
-  let total=0;
+  let total=0;const seenNames=new Set();
   for(let i=0;i<Math.min(count,LIMITS.maxEntries);i++){
     if(off+46>buf.length||buf.readUInt32LE(off)!==0x02014b50)break;
     const flags=buf.readUInt16LE(off+8),method=buf.readUInt16LE(off+10);
@@ -340,9 +351,12 @@ function inspectZip(buf,depth,out,opts={}){
      }}
     off+=46+nameLen+extraLen+commentLen;
     if(name.endsWith("/"))continue;
+    noteEntryName(out,seenNames,name);
     const risk=entryRisk(name);
     if(risk){out.findings.push(finding("high","archive-entry-risk",risk,name));continue;}
     const unixMode=(extAttrs>>>16)&0xffff;
+    if(unixMode&0o6000)
+      out.findings.push(finding("medium","archive-entry-risk","Archive entry carries setuid/setgid permission bits",name));
     if((unixMode&0o170000)===0o120000){
       out.findings.push(finding("high","archive-entry-risk","Archive contains a symlink entry",name));continue;}
     if(/vbaProject\.bin$/i.test(name)||/xl\/macrosheets\//i.test(name))
@@ -356,6 +370,13 @@ function inspectZip(buf,depth,out,opts={}){
     // locate data via local header
     if(localOff+30>buf.length||buf.readUInt32LE(localOff)!==0x04034b50)continue;
     const ln=buf.readUInt16LE(localOff+26),le=buf.readUInt16LE(localOff+28);
+    // Local-header name vs central-directory name: extractors disagree on
+    // which one names the extracted file (parser differential).
+    const localName=buf.subarray(localOff+30,localOff+30+ln).toString("utf8");
+    if(localName!==name)
+      out.findings.push(finding("medium","archive-entry-risk",
+        "ZIP local-header name differs from central-directory name — extractors disagree on the extracted path",
+        name+" vs "+localName));
     const start=localOff+30+ln+le;
     const comp=buf.subarray(start,start+compSize);
     let data=null;
@@ -379,7 +400,7 @@ function tarSize(hdr){
   return parseInt(s||"0",8)||0;
 }
 function inspectTar(buf,depth,out,opts={}){
-  let off=0,entries=0,total=0,pendingName=null;
+  let off=0,entries=0,total=0,pendingName=null;const seenNames=new Set();
   while(off+512<=buf.length&&entries<LIMITS.maxEntries){
     const hdr=buf.subarray(off,off+512);
     if(hdr.every(b=>b===0))break;
@@ -403,10 +424,16 @@ function inspectTar(buf,depth,out,opts={}){
     if(pendingName){name=pendingName;pendingName=null;}
     entries++;
     if(type==="5")continue;
+    noteEntryName(out,seenNames,name);
     const risk=entryRisk(name);
     if(risk){out.findings.push(finding("high","archive-entry-risk",risk,name));continue;}
     if(type==="1"||type==="2"){
       out.findings.push(finding("high","archive-entry-risk","Tar contains a link entry (hard/symbolic)",name));continue;}
+    if(type==="3"||type==="4"||type==="6"){
+      out.findings.push(finding("high","archive-entry-risk","Tar contains a special-file entry (device/FIFO)",name));continue;}
+    const tarMode=parseInt(str(100,108),8)||0;
+    if(tarMode&0o6000)
+      out.findings.push(finding("medium","archive-entry-risk","Archive entry carries setuid/setgid permission bits",name));
     if(size>LIMITS.maxEntryBytes){out.findings.push(finding("medium","archive-limit","Tar entry over size limit not scanned",name));continue;}
     total+=size;
     if(total>LIMITS.maxTotalBytes){out.findings.push(finding("medium","archive-limit","Tar total exceeds scan limit; remaining entries not scanned",name));break;}
