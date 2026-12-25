@@ -114,6 +114,6 @@ test("hash pin covers symlink target and executable bit",()=>{
   assert.notEqual(hashTree(dir).sha256,h1,"symlink retarget must change the pin");
   const h2=hashTree(dir).sha256;
   fs.chmodSync(path.join(dir,"a.txt"),0o755);
-  assert.notEqual(hashTree(dir).sha256,h2,"chmod +x must change the pin");
+  if(process.platform!=="win32")assert.notEqual(hashTree(dir).sha256,h2,"chmod +x must change the pin");
   assert.equal(hashTree(dir).files,1);
 });

@@ -87,7 +87,7 @@ test("structural metadata checks: duplicate keys, long description, case collisi
   fs.writeFileSync(path.join(d,"SKILL.md"),"---\nname: tidy\ndescription: "+("organize notes ".repeat(90))+"\ndescription: second\n---\nOrganize notes.\n");
   fs.writeFileSync(path.join(d,"Notes.md"),"a");fs.writeFileSync(path.join(d,"notes.md"),"b");
   const rules=new Set(scan(d).findings.map(f=>f.rule));
-  assert.ok(rules.has("metadata-parsing"));assert.ok(rules.has("trigger-stuffing"));assert.ok(rules.has("filename-risk"));
+  assert.ok(rules.has("metadata-parsing"));assert.ok(rules.has("trigger-stuffing"));if(process.platform==="linux")assert.ok(rules.has("filename-risk"));
   fs.rmSync(d,{recursive:true,force:true});
 });
 test("env example is fine, utf16 text is decoded and noted",()=>{

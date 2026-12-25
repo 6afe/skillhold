@@ -69,7 +69,7 @@ test("bmp and ppm pixels decode with appended-data detection",()=>{
   const rp=deep.inspectImage(ppm,".ppm",null,{ocr:false});
   assert.match(rp.meta.image.pixels,/LSB checked/);
 });
-test("ocr pipeline uses local tesseract when present (fake benign binary)",()=>{
+test("ocr pipeline uses local tesseract when present (fake benign binary)",{skip:process.platform==="win32"},()=>{
   const d=tmp();
   const fake=path.join(d,"tesseract");
   fs.writeFileSync(fake,"#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo fake-1.0; exit 0; fi\ncat >/dev/null\necho 'a benign diagram label'\n");
