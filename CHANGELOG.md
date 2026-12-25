@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.3.2 — unreleased
+- GitHub Actions script injection is BLOCK: attacker-controlled contexts
+  (`github.event.*` title/body/message/ref…, `github.head_ref`, `inputs.*`)
+  spliced into a workflow/composite-action `run:`/`script:` block.
+  Passing the value through `env:` and expanding `"$VAR"` stays clean,
+  as do numeric/identifier fields. SkillHold's own `action.yml` now uses
+  the `env:` shape.
+- Duplicate INI/`.env`/`.properties` keys (and repeated INI sections)
+  join the JSON/YAML/TOML parser-differential checks; the same key in
+  different sections and commented-out keys stay clean.
+- Archives: duplicate entry paths (exact or case-only) in ZIP/TAR are
+  REVIEW — extractors disagree on which copy wins — and a ZIP entry
+  whose local-header name differs from its central-directory name is
+  REVIEW for the same reason.
+- Git auto-exec config is REVIEW: filter `clean`/`smudge`/`process`,
+  diff `external`/`textconv`, merge drivers, shell/path credential
+  helpers, `core.sshCommand`/`gitProxy`, and `[include]`/`[includeIf]`
+  sections; plain config and `helper = osxkeychain` stay clean.
+  `.gitattributes` custom `filter=`/`diff=`/`merge=` drivers are REVIEW
+  (built-ins and git-lfs stay clean), a shipped `.envrc` (direnv runs
+  it on `cd`) and VS Code `"task.allowAutomaticTasks": "on"` are
+  REVIEW.
+- Archives: tar device/FIFO entries are BLOCK-shape findings and
+  setuid/setgid entry modes (ZIP or tar) are REVIEW.
+- Tests: 66/66, benign/structural fixtures only. Not published; no
+  zero-bypass claim.
+
 ## 1.3.1 — 2026-12-25
 - Added `mcpName` for MCP registry listing.
 - TLS verification disabled is REVIEW: `curl -k`/`--insecure`,
@@ -17,7 +44,8 @@
   moving tag (`latest`/`main`/…) and `COPY --from=<moving image>` are
   REVIEW, while pinned tags/digests, stage references, `scratch`, and
   `${ARG}` bases stay clean.
-- Tests: 59/59, benign/structural fixtures only. Not published; no
+- Tests: 59/59, benign/structural fixtures only. Published 2026-12-25
+  (GitHub release + npm with provenance, MCP registry listing); no
   zero-bypass claim.
 - Structural parser-differential checks: duplicate keys in JSON/YAML
   configs are REVIEW (parsers disagree on which value wins); distinct

@@ -17,12 +17,16 @@ runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        SKILLHOLD_ACTION_PATH: ${{ github.action_path }}
+        SKILLHOLD_SCAN_PATH: ${{ inputs.path }}
+        SKILLHOLD_FAIL_ON: ${{ inputs.fail-on }}
       run: |
         set +e
-        node "${{ github.action_path }}/bin/skillhold.js" scan "${{ inputs.path }}" --json > skillhold-report.json
+        node "$SKILLHOLD_ACTION_PATH/bin/skillhold.js" scan "$SKILLHOLD_SCAN_PATH" --json > skillhold-report.json
         code=$?
-        node "${{ github.action_path }}/bin/skillhold.js" scan "${{ inputs.path }}"
+        node "$SKILLHOLD_ACTION_PATH/bin/skillhold.js" scan "$SKILLHOLD_SCAN_PATH"
         echo "SkillHold exit code: $code" >> "$GITHUB_STEP_SUMMARY"
-        if [ "${{ inputs.fail-on }}" = "review" ] && [ "$code" -ge 1 ]; then exit 1; fi
+        if [ "$SKILLHOLD_FAIL_ON" = "review" ] && [ "$code" -ge 1 ]; then exit 1; fi
         if [ "$code" -ge 2 ]; then exit 1; fi
         exit 0
