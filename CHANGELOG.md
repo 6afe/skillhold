@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.2 — unreleased
+## 1.3.2 — 2026-12-25
 - GitHub Actions script injection is BLOCK: attacker-controlled contexts
   (`github.event.*` title/body/message/ref…, `github.head_ref`, `inputs.*`)
   spliced into a workflow/composite-action `run:`/`script:` block.
@@ -24,7 +24,7 @@
   REVIEW.
 - Archives: tar device/FIFO entries are BLOCK-shape findings and
   setuid/setgid entry modes (ZIP or tar) are REVIEW.
-- Tests: 66/66, benign/structural fixtures only. Not published; no
+- Tests: 66/66, benign/structural fixtures only. no
   zero-bypass claim.
 
 ## 1.3.1 — 2026-12-25
