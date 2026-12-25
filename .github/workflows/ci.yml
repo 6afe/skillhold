@@ -4,6 +4,7 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         node: [18, 20, 22]
@@ -14,4 +15,4 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
       - name: Dogfood scan
-        run: node bin/skillhold.js scan skills/skillhold
+        run: node bin/skillhold.js scan skills/skillhold --fail-on block
