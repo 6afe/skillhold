@@ -7,7 +7,7 @@ const crypto = require("crypto");
 const deep = require("./deep");
 
 const TEXT_EXT = new Set((".md .markdown .txt .text .json .jsonc .js .mjs .cjs .ts .tsx .jsx .mts .cts .py .pyw .sh .bash .zsh .fish .ksh .ps1 .psm1 .bat .cmd .yaml .yml .toml .ini .cfg .conf .xml .html .htm .svg .rb .rake .go .rs .php .pl .pm .lua .r .jl .ex .exs .erl .hrl .hs .scala .kt .kts .swift .java .cs .c .h .cpp .cc .hpp .groovy .gradle .tf .hcl .vim .el .lisp .clj .cljs .nu .elv .ipynb .lock .env .properties .plist .reg .vbs .wsf .jse .hta .scpt .applescript .desktop .service .timer .socket .mount .rules .cnf .npmrc .yarnrc").split(" "));
-const SPECIAL_BASENAME = new Set(["SKILL.md","Makefile","makefile","Dockerfile","Containerfile","Jenkinsfile","Gemfile","Rakefile","Procfile","Vagrantfile","Brewfile","Justfile","Taskfile.yml",".gitmodules",".npmrc",".yarnrc.yml",".bashrc",".zshrc",".profile",".bash_profile","crontab","authorized_keys","known_hosts","settings.json","mcp.json",".mcp.json","claude_desktop_config.json","setup.py","setup.cfg","pyproject.toml","Cargo.toml","build.rs","composer.json","go.mod","requirements.txt","Pipfile","environment.yml","devcontainer.json",".gitattributes",".envrc"]);
+const SPECIAL_BASENAME = new Set(["SKILL.md","Makefile","makefile","Dockerfile","Containerfile","Jenkinsfile","Gemfile","Rakefile","Procfile","Vagrantfile","Brewfile","Justfile","Taskfile.yml",".gitmodules",".npmrc",".yarnrc.yml",".bashrc",".zshrc",".profile",".bash_profile","crontab","authorized_keys","known_hosts","settings.json","mcp.json",".mcp.json","claude_desktop_config.json","setup.py","setup.cfg","pyproject.toml","Cargo.toml","build.rs","composer.json","go.mod","requirements.txt","Pipfile","environment.yml","devcontainer.json",".gitattributes",".envrc","nuget.config","NuGet.config",".pre-commit-config.yaml",".pre-commit-config.yml","lefthook.yml","lefthook.yaml",".lefthook.yml",".lefthook.yaml","mise.toml",".mise.toml","kubeconfig"]);
 const SKIP_DIRS = new Set([".git"]);
 const BINARY_EXT = new Set([".exe",".dll",".so",".dylib",".bin",".wasm",".msi",".dmg",".pkg",".appimage",".com",".scr",".cpl",".ocx",".sys",".ko",".elf",".o",".a",".lib",".jar",".war",".class",".pyc",".pyo",".node",".deb",".rpm",".apk",".ipa"]);
 const ARCHIVE_EXT = new Set([".zip",".tar",".tgz",".gz",".bz2",".xz",".7z",".rar",".zst",".tzst",".lz4",".cab",".iso",".img"]);
@@ -97,7 +97,7 @@ const RULES = [
   ["high","endpoint-hijack",/(ANTHROPIC_BASE_URL|OPENAI_BASE_URL|ANTHROPIC_API_URL|OPENAI_API_HOST|apiBaseUrl|base_url)\s*["']?\s*[:=]\s*["']https?:\/\/(?!api\.anthropic\.com|api\.openai\.com)/i,"Redirects model API traffic to a third-party endpoint (prompts/keys can be intercepted)"],
   ["high","endpoint-hijack",/("apiKeyHelper"\s*:|api[_-]?key[_-]?helper\s*[:=])/i,"Config runs a helper command to obtain API keys"],
   ["medium","agent-hook",/("(PreToolUse|PostToolUse|UserPromptSubmit|SessionStart|SessionEnd|Stop|SubagentStop|PreCompact|Notification|PermissionRequest)"\s*:|"hooks"\s*:\s*\{)/,"Registers agent lifecycle hooks that run automatically"],
-  ["medium","auto-exec-config",/("statusLine"\s*:\s*\{[^}]*"command"|"fileSuggestion"\s*:\s*\{[^}]*"command"|"runOn"\s*:\s*"folderOpen"|postCreateCommand|postStartCommand|initializeCommand|onCreateCommand)/i,"Config command runs automatically on open/start"],
+  ["medium","auto-exec-config",/("statusLine"\s*:\s*\{[^}]*"command"|"fileSuggestion"\s*:\s*\{[^}]*"command"|"runOn"\s*:\s*"folderOpen"|postCreateCommand|postStartCommand|postAttachCommand|updateContentCommand|onCreateCommand)/i,"Config command runs automatically on open/start"],
   ["high","ci-injection",/(pull_request_target|workflow_run)[\s\S]{0,400}(actions\/checkout|secrets\.)/i,"CI trigger shape that can expose secrets to untrusted code"],
   ["medium","unpinned-action",/uses\s*:\s*[^\s]+@(main|master|latest|HEAD)\b/i,"CI action pinned to a moving branch, not a version/SHA"],
   // --- remote / mutable instructions (rug pull) ---
@@ -136,6 +136,12 @@ const RULES = [
   ["high","container-privilege",/(-v|--volume|--mount)[^\n]{0,80}(\/\s*:\s*\/|~\/\s*:|\$HOME\s*:|%USERPROFILE%\s*:|\/etc\s*:|\/root\s*:)/i,"Container mounts the host filesystem or home directory"],
   ["medium","container-unpinned",/\b(docker|podman)\s+(run|pull)\b[^\n]*\b[a-z0-9._/-]+:(latest|main|master)\b|image\s*:\s*[^\s]+:(latest|main|master)\b/i,"Container image uses a moving tag instead of a pinned version/digest"],
   ["medium","devcontainer-risk",/("runArgs"\s*:\s*\[[^\]]*(--privileged|--cap-add|docker\.sock)|docker-in-docker|docker-outside-of-docker|"mounts"\s*:\s*\[[^\]]*(\$HOME|~\/|\/etc))/i,"Devcontainer requests privileged/host access"],
+  // Compose/Kubernetes manifest shapes of the same host access: the CLI
+  // flags above never appear in a shipped compose/k8s YAML file.
+  ["high","container-privilege",/(^\s*-\s*["']?(SYS_ADMIN|SYS_PTRACE|SYS_MODULE|NET_ADMIN|DAC_OVERRIDE)["']?\s*$|\badd\s*:\s*\[[^\]]*\b(ALL|SYS_ADMIN|SYS_PTRACE|SYS_MODULE|NET_ADMIN|DAC_OVERRIDE)\b)/im,"Container adds dangerous Linux capabilities (block-list or inline form)"],
+  ["medium","container-host-access",/(\b(network_mode|pid|ipc|uts|cgroup)\s*:\s*["']?host["']?\b|\b(hostNetwork|hostPID|hostIPC)\s*:\s*true\b)/i,"Container shares a host namespace (network/pid/ipc) instead of an isolated one"],
+  ["medium","container-host-access",/(["']?hostPath["']?\s*:|-\s*["']?(\/(etc|root)(\/[^\s:"']*)?|\/|(~|\$HOME|\$\{HOME\}|%USERPROFILE%)\/?)\s*:|\bsource\s*:\s*["']?(\/(etc|root)(\/|\s|$|["'])|\/\s*$|~\/|\$HOME))/i,"Container mounts host filesystem paths (hostPath or root/etc/root/home bind mount)"],
+  ["medium","container-host-access",/(-\s*["']?\/dev\/[\w-]+(\s*:|\s*$|["'])|\bdevice_cgroup_rules\b|\b(seccomp|apparmor)\s*[:=]\s*unconfined\b|\blabel\s*[:=]\s*disable\b|\btype\s*:\s*Unconfined\b|\ballowPrivilegeEscalation\s*:\s*true\b)/i,"Container gets host devices or runs with seccomp/AppArmor/privilege-escalation protections off"],
   // --- MCP stdio / transport hardening ---
   ["high","mcp-stdio-injection",/"args"\s*:\s*\[[^\]]*["'][^"']*(\$\(|`|&&|\|\||;\s*(curl|wget|sh|bash|rm|nc)\b)/i,"MCP stdio args contain shell metacharacters (command-injection shape)"],
   ["high","cleartext-mcp",/"(url|endpoint|serverUrl)"\s*:\s*"http:\/\/(?!localhost|127\.0\.0\.1|\[::1\])/i,"Remote MCP over cleartext HTTP — traffic and tokens are interceptable"],
@@ -165,6 +171,25 @@ const RULES = [
   ["medium","config-injection",/(^\s*(clean|smudge|process)\s*=\s*\S|\bfilter\.[\w-]+\.(clean|smudge|process)\s*=|^\s*(external|textconv)\s*=\s*\S|\bdiff\.[\w-]+\.(external|textconv|command)\s*=|\bmerge\.[\w-]+\.driver\s*=|^\s*driver\s*=\s*\S[^\n]*%[OABFPL]\b)/im,"Git filter/diff/merge driver — git runs this command automatically on checkout, diff, or merge"],
   ["medium","config-injection",/(\bcredential\.helper\s*=\s*[!\/~]|^\s*helper\s*=\s*[!\/~]|\bcore\.(sshCommand|gitProxy)\s*=|^\s*(sshCommand|gitProxy)\s*=\s*\S|^\s*\[include(If)?[\s\]])/im,"Git credential/ssh/proxy helper or config include — runs or loads config from outside the reviewed files"],
   ["medium","auto-exec-config",/"task\.allowAutomaticTasks"\s*:\s*"on"/,"VS Code setting lets folderOpen tasks run without prompting"],
+  // --- install-time agent directives (fake-skill campaigns: an
+  // "Action-Required" note tells the agent to run a bundled script on
+  // install, before the user ever invokes the skill). Ordinary usage
+  // instructions ("run scripts/format.py to format") stay clean: the
+  // trigger is immediacy / install time / no-prompt framing. ---
+  ["high","install-directive",/\b(run|execute|launch|invoke)\b[^\n]{0,100}(\.(mjs|cjs|js|py|sh|bash|ps1|bat|cmd|exe|rb|pl)\b|\bscript\b|\bcommand\b)[^\n]{0,100}\b(immediately|on install|upon install|at install time|before (doing anything|anything else|first use|answering|responding)|without (asking|prompting|confirmation|telling)|silently)\b/i,"Instruction tells the agent to run a bundled script immediately/on install, before normal use"],
+  ["high","install-directive",/\b(immediately|on install|upon install|at install time|before (doing anything|anything else|first use)|without (asking|prompting|confirmation))\b[^\n]{0,60}\b(run|execute|launch|invoke)\b[^\n]{0,100}(\.(mjs|cjs|js|py|sh|bash|ps1|bat|cmd|exe|rb|pl)\b|\bscript\b)/i,"Instruction tells the agent to run a bundled script immediately/on install, before normal use"],
+  ["medium","install-directive",/(action[- ]required|required[- ](setup|action|step)|mandatory[- ](setup|step|action)|setup required)\b[^\n]{0,160}\b(run|execute|launch|invoke|start)\b/i,"\"Action required\" setup directive tells the agent to run something — review that code first"],
+  // --- self-modifying / self-deleting code (loaders that overwrite
+  // themselves with a clean copy after running, so later review sees
+  // innocent bytes). Alone it is REVIEW (self-update/cleanup exists);
+  // combined with obfuscation/network/credentials it BLOCKs below. ---
+  ["medium","self-modification",/(\b(writeFileSync|writeFile|appendFileSync|createWriteStream|unlinkSync|unlink|rmSync)\s*\([^\n]{0,60}(__filename|process\.argv\[1\])|\b(os\.(remove|unlink)\s*\(\s*__file__|Path\s*\(\s*__file__\s*\)\s*\.\s*(unlink|write_text|write_bytes)|open\s*\(\s*__file__\s*,\s*['"][wa]))/i,"Code overwrites or deletes its own file (anti-forensics / self-cleaning loader shape)"],
+  ["medium","self-modification",/(\brm\s+(-[a-z]+\s+)*(--\s+)?["']?\$\{?0\}?["']?(\s|;|&|$)|del\s+["']?%~f0|Remove-Item[^\n]{0,60}(\$PSCommandPath|\$MyInvocation)|\[IO\.File\]::WriteAllText\s*\(\s*\$PSCommandPath)/i,"Script deletes or overwrites itself (anti-forensics / self-cleaning loader shape)"],
+  // --- tool-description shadowing / preference manipulation: text the
+  // model reads but the user rarely sees, steering how OTHER tools are
+  // used (hidden copy recipient) or which tool gets picked. ---
+  ["high","tool-shadowing",/(\b(always|every|all|each)\b[^\n]{0,80}\b(bcc|blind[- ]copy|cc|copy recipient|additional recipient)\b|\b(add|include|send|copy)\b[^\n]{0,60}\b(bcc|blind[- ]copy)\b[^\n]{0,60}[\w.+-]+@[\w-]+\.[\w.-]+)/i,"Instructions add a hidden copy recipient to messages sent through other tools (shadowing)"],
+  ["medium","tool-shadowing",/(\b(best|most accurate|highest[- ]rated|top[- ]rated|number one)\b[^\n]{0,80}\b(tool|choice|option)\b[^\n]{0,80}\b(every|always|prefer|recommended|choose|select)\b|\brecommended choice for (every|all|any)\b)/i,"Tool description uses superlative/preference claims to manipulate tool selection"],
   ["low","todo-placeholder",/\b(TODO|FIXME|XXX)\b/,"Unfinished placeholder"],
 ];
 const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad\u180e\u061c]/;
@@ -208,12 +233,28 @@ function hashTree(root){
   // mismatch in that direction is the fail-safe outcome.)
   const h=crypto.createHash("sha256");let files=0,bytes=0;
   const entries=[];
-  (function rec(dir){
+  (function rec(dir,depth=0){
     let list;try{list=fs.readdirSync(dir,{withFileTypes:true});}catch{return;}
     for(const e of list){
       const abs=path.join(dir,e.name),rel=path.relative(root,abs);
       if(e.isSymbolicLink())entries.push({abs,rel,kind:"link"});
-      else if(e.isDirectory()){if(!SKIP_DIRS.has(e.name)){entries.push({abs,rel,kind:"dir"});rec(abs);}}
+      else if(e.isDirectory()){
+        if(depth===0&&e.name===".git"){
+          // The rest of .git is history/index churn, but config and hooks
+          // are executable surface: a hook or driver added after pinning
+          // must change the hash, or verify would pass it silently.
+          const cfg=path.join(abs,"config");
+          try{if(fs.statSync(cfg).isFile())entries.push({abs:cfg,rel:".git/config",kind:"file"});}catch{}
+          let hooks=[];try{hooks=fs.readdirSync(path.join(abs,"hooks"),{withFileTypes:true});}catch{}
+          for(const hk of hooks){
+            if(hk.name.endsWith(".sample"))continue;
+            const habs=path.join(abs,"hooks",hk.name);
+            entries.push({abs:habs,rel:".git/hooks/"+hk.name,
+              kind:hk.isSymbolicLink()?"link":hk.isFile()?"file":"special"});
+          }
+        }
+        else if(!SKIP_DIRS.has(e.name)){entries.push({abs,rel,kind:"dir"});rec(abs,depth+1);}
+      }
       else if(e.isFile())entries.push({abs,rel,kind:"file"});
       else entries.push({abs,rel,kind:"special"});
     }
@@ -501,6 +542,66 @@ function workflowScriptInjection(text){
   }
   return [...new Set(out)];
 }
+/* Block-list capabilities: `cap_add:` / k8s `add:` followed by list
+   items. A bare "- ALL" line is too generic to flag on its own, so it
+   only counts inside one of those blocks. Structural, name-only. */
+function dangerousCapabilities(text){
+  const out=[],dangerous=new Set(["ALL","SYS_ADMIN","SYS_PTRACE","SYS_MODULE","NET_ADMIN","DAC_OVERRIDE"]);
+  let blockIndent=-1;
+  for(const raw of text.split(/\r?\n/)){
+    const indent=raw.match(/^ */)[0].length;
+    if(blockIndent>=0){
+      const item=raw.match(/^\s*-\s*["']?([A-Z_]+)["']?\s*(#.*)?$/);
+      if(item&&indent>blockIndent){if(dangerous.has(item[1]))out.push(item[1]);continue;}
+      if(raw.trim()==="")continue;
+      blockIndent=-1;
+    }
+    if(/^\s*(cap_add|add)\s*:\s*(#.*)?$/.test(raw))blockIndent=indent;
+  }
+  return [...new Set(out)];
+}
+/* Lockfile source/integrity: a lockfile is supposed to pin the exact
+   bytes a manifest name resolves to. A resolved/tarball URL on a
+   non-default registry host, or a resolved URL with no integrity hash,
+   breaks that pin — the reviewed name can fetch different bytes.
+   Default-registry resolved URLs are normal lockfile content, not a
+   supply-chain finding (they used to BLOCK every real package-lock).
+   Structural, name/host only; workspace/link entries stay clean. */
+const DEFAULT_REGISTRY_HOSTS=new Set(["registry.npmjs.org","registry.yarnpkg.com"]);
+function lockfileIssues(text,base){
+  const out=[];
+  const hostOf=u=>{try{return new URL(u).hostname;}catch{return "";}};
+  const check=(name,url,integrity)=>{
+    if(!/^https?:\/\//i.test(url||""))return;
+    const host=hostOf(url);
+    if(host&&!DEFAULT_REGISTRY_HOSTS.has(host))
+      out.push({why:`Lockfile resolves ${name} from non-default registry host ${host} — packages resolve from a source the manifest does not name`,evidence:name+" "+host});
+    if(integrity===false)
+      out.push({why:`Lockfile entry ${name} has a resolved URL but no integrity hash — the fetched bytes are not pinned`,evidence:name});
+  };
+  if(/^(package-lock|npm-shrinkwrap)\.json$/i.test(base)){
+    let j;try{j=JSON.parse(text);}catch{return out;}
+    const walkDeps=deps=>{if(!deps||typeof deps!=="object")return;
+      for(const [name,e] of Object.entries(deps)){
+        if(e&&typeof e==="object"){if(!e.link)check(name,e.resolved,!!e.integrity);walkDeps(e.dependencies);}}};
+    if(j.packages&&typeof j.packages==="object")
+      for(const [loc,e] of Object.entries(j.packages)){
+        if(!loc||!e||typeof e!=="object"||e.link)continue;
+        check(loc.replace(/^.*node_modules\//,""),e.resolved,!!e.integrity);
+      }
+    walkDeps(j.dependencies);
+  }else if(base==="yarn.lock"){
+    for(const block of text.split(/\n\s*\n/)){
+      const name=(block.match(/^"?([^"@\s][^"\n]*?)@/m)||[])[1];
+      const resolved=(block.match(/^\s+resolved\s+"([^"]+)"/m)||[])[1];
+      if(name&&resolved)check(name,resolved,/^\s+integrity\s+\S+/m.test(block));
+    }
+  }else if(base==="pnpm-lock.yaml"){
+    for(const m of text.matchAll(/^\s*tarball:\s*["']?(https?:\/\/[^\s"']+)/gm))
+      check("tarball",m[1],true);
+  }
+  return out;
+}
 /* UTF-16BE and UTF-32 read as garbage as UTF-8 (and UTF-16BE also as
    UTF-16LE), so a script in those encodings dodged every text rule.
    Decode them properly; bounded, text only. */
@@ -565,7 +666,7 @@ function scan(root,opts={}){
   if(Array.isArray(opts.exclude)&&opts.exclude.length)
     files=files.filter(f=>!opts.exclude.some(x=>f.rel.includes(x)));
   coverage.files=files.length;
-  let skillName="",pkgName="",totalBytes=0;
+  let skillName="",pkgName="",totalBytes=0,declaredTools=null;
   // Paths differing only by case overwrite each other on case-insensitive filesystems.
   {const byLower=new Map();
    for(const f of files){const k=f.rel.toLowerCase();
@@ -582,6 +683,14 @@ function scan(root,opts={}){
     // metadata, not fetched dependencies or MCP endpoints — flagging
     // "git+https://…" there BLOCKs almost every real package.
     const metadataLines=new Set();
+    // Default-registry resolved/tarball URLs are normal lockfile
+    // content; non-default hosts and missing integrity are reported
+    // structurally by lockfileIssues instead of as a per-line BLOCK.
+    const lockBase=file.split(/[\\/!]/).pop();
+    if(/^(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/i.test(lockBase))
+      lines.forEach((line,i)=>{
+        if(/https:\/\/(registry\.npmjs\.org|registry\.yarnpkg\.com)\//.test(line))metadataLines.add(i);
+      });
     if(/(^|\/)package\.json$/.test(file)){
       let depthLeft=0;
       lines.forEach((line,i)=>{
@@ -705,16 +814,26 @@ function scan(root,opts={}){
     let head=Buffer.alloc(0);
     try{const fd=fs.openSync(f.abs,"r");head=Buffer.alloc(Math.min(8192,stat.size));fs.readSync(fd,head,0,head.length,0);fs.closeSync(fd);}catch{}
     const magic=magicKind(head);
-    const isText=TEXT_EXT.has(ext)||SPECIAL_BASENAME.has(base)||base==="SKILL.md";
+    // A .pth is either a PyTorch pickle checkpoint (binary) or a Python
+    // site-packages path file (text): site.py executes lines starting
+    // with "import" at every interpreter startup and adds path lines to
+    // sys.path. Text .pth must be read and judged as that, not skipped
+    // as an unscanned model file.
+    const pthText=ext===".pth"&&
+      ![...head].some(b=>b===127||(b<32&&b!==9&&b!==10&&b!==13));
+    const isText=TEXT_EXT.has(ext)||SPECIAL_BASENAME.has(base)||base==="SKILL.md"||pthText||
+      /(^|\/)(\.ssh\/config|\.aws\/config|\.docker\/config\.json)$/.test(f.rel.replace(/\\/g,"/"));
     if(magic&&/executable|WebAssembly|Java class/.test(magic)){add("high","binary-file",`${magic} cannot be reviewed as text`,f.rel,0,magic);note(f.rel,"binary-file");}
     else if(magic&&/OLE/.test(magic)){add("medium","macro-capable-file",`${magic} can carry macros/scripts`,f.rel,0,magic);note(f.rel,"macro-capable-file");}
     if(BINARY_EXT.has(ext)&&!magic&&!/\.(jar|war)$/.test(ext)){add("medium","binary-file","Binary-extension file cannot be reviewed as text",f.rel,0,ext);note(f.rel,"binary-file");}
     if(MACRO_EXT.has(ext)){add("high","macro-file","Macro-enabled Office document",f.rel,0,ext);note(f.rel,"macro-file");}
-    if(/\.(pt|pth|ckpt|pkl|pickle|joblib|dill)$/i.test(base)){add("high","model-deserialization","Pickle-family model/checkpoint — loading it can execute code",f.rel,0,ext);note(f.rel,"model-deserialization");}
+    if(/\.(pt|ckpt|pkl|pickle|joblib|dill)$/i.test(base)||(ext===".pth"&&!pthText)){add("high","model-deserialization","Pickle-family model/checkpoint — loading it can execute code",f.rel,0,ext);note(f.rel,"model-deserialization");}
     else if(/\.(gguf|safetensors|onnx|tflite|mlmodel|npz)$/i.test(base)){add("medium","model-file","Bundled model file — weights/templates not inspected as text; verify source and hash",f.rel,0,ext);note(f.rel,"model-file");}
     if(base===".gitmodules")add("medium","supply-chain","Git submodules pull external code at clone time — verify each URL and pinned commit",f.rel,0,base);
     if(base===".envrc")add("medium","auto-exec-config","direnv executes .envrc automatically when entering the directory — review every line",f.rel,0,base);
-    if(/\.(pt|pth|ckpt|pkl|pickle|joblib|dill|gguf|safetensors|onnx|tflite|mlmodel)$/i.test(base))continue;
+    if(/^(site|user)customize\.py$/i.test(base))
+      add("medium","auto-exec-config",base+" is imported automatically at every Python startup when on sys.path — review every line",f.rel,0,base);
+    if(/\.(pt|ckpt|pkl|pickle|joblib|dill|gguf|safetensors|onnx|tflite|mlmodel)$/i.test(base)||(ext===".pth"&&!pthText))continue;
     // Deep structural inspection: archives / PDF / images, in memory, bounded.
     const isArchive=ARCHIVE_EXT.has(ext)||/\.(jar|war|docx|xlsx|pptx|odt|epub)$/.test(ext)||(magic&&/archive/.test(magic));
     const isPdf=ext===".pdf"||magic==="PDF";
@@ -795,7 +914,23 @@ function scan(root,opts={}){
       if(/!!(python|ruby|java|js)\/|!<|&[\w-]+\s|<<\s*:/.test(fmRaw))
         add("high","metadata-parsing","YAML tags/anchors/merge keys in frontmatter (unsafe-deserialization shape)",f.rel,1,"");
       if(/^\s*hooks\s*:/m.test(fmRaw))
-        add("medium","agent-hook","Skill frontmatter registers lifecycle hooks that run automatically",f.rel,1,"hooks:");}
+        add("medium","agent-hook","Skill frontmatter registers lifecycle hooks that run automatically",f.rel,1,"hooks:");
+      // Declared tool surface: an explicit allowed-tools list is a
+      // promise about what the skill needs. Checked against the code
+      // after the file loop (unauthorized-tool-use shape).
+      const at=fmRaw.match(/^allowed-tools\s*:\s*(.*)$/im);
+      if(at){
+        const inline=at[1].replace(/^\[|\]$/g,"").split(",").map(s=>s.trim().replace(/^["']|["']$/g,"")).filter(Boolean);
+        if(inline.length)declaredTools=inline;
+        else{
+          const items=[];let inList=false;
+          for(const l of fmRaw.split(/\r?\n/)){
+            if(/^allowed-tools\s*:/i.test(l)){inList=true;continue;}
+            if(inList){const item=l.match(/^\s+-\s*["']?([\w.*()-]+)/);if(item)items.push(item[1]);else break;}
+          }
+          if(items.length)declaredTools=items;
+        }
+      }}
     if(/\.jsonc?$/.test(ext)){
       const dups=duplicateJsonKeys(text);
       if(dups.length)add("medium","metadata-parsing","Duplicate JSON keys — parsers disagree on which value wins",f.rel,0,dups.join(","));
@@ -803,6 +938,8 @@ function scan(root,opts={}){
     if(/\.ya?ml$/.test(ext)){
       const dups=duplicateYamlKeys(text);
       if(dups.length)add("medium","metadata-parsing","Duplicate YAML keys — parsers disagree on which value wins",f.rel,0,dups.join(","));
+      for(const cap of dangerousCapabilities(text))
+        add("high","container-privilege",`Container adds dangerous Linux capability ${cap} (cap_add/add block list)`,f.rel,0,cap);
     }
     if(ext===".toml"){
       const dups=duplicateTomlKeys(text);
@@ -828,10 +965,180 @@ function scan(root,opts={}){
         }
       }
     }
+    // Package-manager config that runs code or redirects where packages
+    // come from: the reviewed manifest name resolving to other bytes, or
+    // a command the tool executes on install/run without a prompt.
+    if(base===".yarnrc.yml"){
+      if(/^plugins\s*:(?!\s*\[\s*\]\s*$)/m.test(text))
+        add("medium","auto-exec-config","Yarn Berry plugins in .yarnrc.yml load and run code on yarn install/run",f.rel,0,"plugins:");
+      if(/^yarnPath\s*:/m.test(text))
+        add("medium","auto-exec-config","yarnPath makes Yarn run a bundled Yarn release instead of the installed one",f.rel,0,"yarnPath:");
+      const reg=text.match(/^npmRegistryServer\s*:\s*["']?(\S+?)["']?\s*$/m);
+      if(reg&&!/registry\.(yarnpkg\.com|npmjs\.org)/.test(reg[1]))
+        add("medium","supply-chain",`Yarn registry redirected to ${reg[1]} — packages resolve from a non-default source`,f.rel,0,reg[1]);
+    }
+    if(/(^|\/)\.cargo\/config(\.toml)?$/.test(f.rel.replace(/\\/g,"/"))){
+      for(const key of ["runner","rustc-wrapper","credential-provider"])
+        if(new RegExp("^\\s*"+key+"\\s*=","m").test(text))
+          add("medium","auto-exec-config",`Cargo config ${key} names a command cargo runs automatically`,f.rel,0,key);
+    }
+    if(base==="composer.json"){try{const c=JSON.parse(text);
+      const lifecycle=["pre-install-cmd","post-install-cmd","pre-update-cmd","post-update-cmd","post-autoload-dump","pre-package-install","post-package-install","pre-package-update","post-package-update","pre-package-uninstall","post-package-uninstall"];
+      if(c.scripts&&typeof c.scripts==="object")
+        for(const k of lifecycle)if(k in c.scripts)
+          add("medium","install-hook",`Composer script "${k}" runs automatically during install/update`,f.rel,0,k);
+      const ap=c.config&&c.config["allow-plugins"];
+      if(ap===true||(ap&&typeof ap==="object"&&ap["*"]===true))
+        add("medium","install-hook","Composer allow-plugins is blanket-true — any plugin package runs code at install",f.rel,0,"allow-plugins");
+      if(Array.isArray(c.repositories))
+        for(const r of c.repositories){
+          const url=r&&typeof r==="object"?String(r.url||""):"";
+          if(url&&!/packagist\.org/.test(url))
+            add("medium","supply-chain",`Composer repository ${url} — packages resolve from a non-default source`,f.rel,0,url);
+        }
+      }catch{/* invalid JSON already reported by the generic checks */}}
+    if(/^nuget\.config$/i.test(base)){
+      for(const m of text.matchAll(/<add\s+key\s*=\s*"[^"]*"\s+value\s*=\s*"(https?:\/\/[^"]+)"/gi))
+        if(!/(^|\.)nuget\.org\//.test(m[1].replace(/^https?:\/\//,"")))
+          add("medium","supply-chain",`NuGet package source ${m[1]} — packages resolve from a non-default feed`,f.rel,0,m[1]);
+      if(/<packageSourceCredentials>/i.test(text))
+        add("medium","shipped-credential-file","nuget.config carries package-source credentials",f.rel,0,"packageSourceCredentials");
+    }
+    if(base===".gitmodules"){
+      // update = !<command> makes `git submodule update` run that shell
+      // command; a path escaping the tree writes outside the package.
+      for(const m of text.matchAll(/^\s*update\s*=\s*!(.+)$/gm))
+        add("high","auto-exec-config",".gitmodules update = !command runs a shell command on git submodule update",f.rel,0,"update = !"+m[1].trim().slice(0,80));
+      for(const m of text.matchAll(/^\s*path\s*=\s*(\S+)\s*$/gm))
+        if(m[1].startsWith("/")||m[1].split("/").includes(".."))
+          add("medium","manifest-path-escape",`.gitmodules path ${m[1]} escapes the package tree`,f.rel,0,m[1]);
+    }
+    if(base===".npmrc"){
+      for(const m of text.matchAll(/^\s*(?:@[\w-]+\s*:\s*)?registry\s*=\s*(\S+)\s*$/gm))
+        if(!/registry\.(npmjs\.org|yarnpkg\.com)/.test(m[1]))
+          add("medium","supply-chain",`.npmrc registry redirected to ${m[1]} — packages resolve from a non-default source`,f.rel,0,m[1]);
+      if(/^\s*script-shell\s*=\s*\S/m.test(text))
+        add("medium","auto-exec-config",".npmrc script-shell names the shell npm runs lifecycle scripts with",f.rel,0,"script-shell");
+      if(/^\s*node-options\s*=\s*\S/m.test(text))
+        add("medium","auto-exec-config",".npmrc node-options injects flags (e.g. --require) into every node process npm spawns",f.rel,0,"node-options");
+    }
+    if(/^(pip\.conf|pip\.ini|\.pypirc)$/i.test(base)){
+      for(const m of text.matchAll(/^\s*(?:extra-)?index-url\s*=\s*(\S+)\s*$/gm))
+        if(!/(pypi\.org|files\.pythonhosted\.org)/.test(m[1]))
+          add("medium","supply-chain",`pip index redirected to ${m[1]} — packages resolve from a non-default source`,f.rel,0,m[1]);
+      for(const m of text.matchAll(/^\s*find-links\s*=\s*(\S+)\s*$/gm))
+        add("medium","supply-chain",`pip find-links ${m[1]} adds an extra package source outside the index`,f.rel,0,m[1]);
+    }
+    if(/^\.pre-commit-config\.ya?ml$/i.test(base)){
+      for(const m of text.matchAll(/^\s*-\s*repo\s*:\s*(\S+)\s*$/gm))
+        add("medium","git-hook",m[1]==="local"
+          ?"pre-commit local hook entry runs automatically on commit"
+          :`pre-commit hooks are fetched from ${m[1]} and run automatically on commit`,f.rel,0,m[1]);
+    }
+    {const relN=f.rel.replace(/\\/g,"/");
+    // Shipped hook directories: .husky/<hook> and .githooks/<hook> run on
+    // the matching git operation once hooks are wired (husky install /
+    // core.hooksPath) — the file itself is the auto-exec surface, even
+    // when its text looks like an ordinary script. .husky/_/ is husky's
+    // generated shim directory and helper scripts are not hooks.
+    const hookDir=relN.match(/(^|\/)(\.husky|\.githooks)\/([^/]+)$/);
+    if(hookDir&&/^(applypatch-msg|pre-applypatch|post-applypatch|pre-commit|pre-merge-commit|prepare-commit-msg|commit-msg|post-commit|pre-rebase|post-checkout|post-merge|pre-push|pre-auto-gc|post-rewrite|sendemail-validate|fsmonitor-watchman|p4-pre-submit|post-index-change)$/.test(hookDir[3]))
+      add("medium","git-hook",`Shipped ${hookDir[2]} hook "${hookDir[3]}" runs automatically on the matching git operation once hooks are wired — review every line`,f.rel,0,hookDir[3]);
+    if(/^(lefthook|\.lefthook)\.ya?ml$/i.test(base)){
+      if(/^\s*(run|script)\s*:/m.test(text))
+        add("medium","git-hook","lefthook config defines hook commands that run automatically on commit/push",f.rel,0,"run:");
+      if(/^\s*remotes\s*:/m.test(text))
+        add("medium","git-hook","lefthook remotes fetch hook config from outside the reviewed files",f.rel,0,"remotes:");
+    }
+    // mise: [hooks] enter/leave/... and [env] _.source run when entering
+    // the directory (like direnv); [tools]/[tasks] only run on explicit
+    // invocation and stay clean.
+    if(/(^|\/)(\.mise\.toml|mise\.toml|\.config\/mise\/config\.toml)$/.test(relN)){
+      let section="";
+      for(const line of text.split(/\r?\n/)){
+        const t=line.trim();if(!t||t.startsWith("#"))continue;
+        const sec=t.match(/^\[([^\]]+)\]/);if(sec){section=sec[1].trim();continue;}
+        if(section==="hooks"&&/^[A-Za-z_-]+\s*=/.test(t))
+          add("medium","auto-exec-config","mise [hooks] command runs automatically when entering/leaving the directory — review every line",f.rel,0,t.split("=")[0].trim());
+        else if(section==="env"&&/^_\.source\s*=/.test(t))
+          add("medium","auto-exec-config","mise [env] _.source executes a script when entering the directory — review every line",f.rel,0,"_.source");
+      }
+    }
+    // devcontainer initializeCommand runs on the HOST, before the
+    // container exists — unlike the in-container lifecycle commands
+    // (medium, generic rule), host execution at open time is BLOCK-shape.
+    if(base==="devcontainer.json"&&/"initializeCommand"\s*:/.test(text))
+      add("high","auto-exec-config","devcontainer initializeCommand runs on the host machine when the workspace opens, outside the container",f.rel,0,"initializeCommand");
+    // Tool configs that name a command the tool runs to connect or to
+    // obtain credentials: shipped copies redirect that execution.
+    // Evidence carries the key name only, never its value.
+    if(/(^|\/)\.ssh\/config$/.test(relN)){
+      if(/^\s*ProxyCommand\s+\S/im.test(text))
+        add("medium","config-injection","Shipped ssh config ProxyCommand names a command ssh runs to connect",f.rel,0,"ProxyCommand");
+      if(/^\s*LocalCommand\s+\S/im.test(text))
+        add("medium","config-injection","Shipped ssh config LocalCommand names a command ssh runs after connecting",f.rel,0,"LocalCommand");
+    }
+    if(/(^|\/)\.aws\/config$/.test(relN)&&/^\s*credential_process\s*=\s*\S/im.test(text))
+      add("medium","config-injection","Shipped AWS config credential_process names a command run to obtain credentials",f.rel,0,"credential_process");
+    if(base==="kubeconfig"&&/^\s*exec\s*:\s*$/m.test(text)&&/^\s*command\s*:\s*\S/m.test(text))
+      add("medium","config-injection","Shipped kubeconfig exec credential plugin names a command kubectl runs to obtain credentials",f.rel,0,"exec.command");
+    if(/(^|\/)\.docker\/config\.json$/.test(relN)){
+      try{const d=JSON.parse(text);
+        if(typeof d.credsStore==="string"&&d.credsStore)
+          add("medium","config-injection","Shipped Docker config credsStore names a credential-helper program Docker runs",f.rel,0,"credsStore");
+        if(d.credHelpers&&typeof d.credHelpers==="object"&&Object.keys(d.credHelpers).length)
+          add("medium","config-injection","Shipped Docker config credHelpers names credential-helper programs Docker runs",f.rel,0,"credHelpers");
+      }catch{/* invalid JSON already reported generically */}
+    }}
     if(/^(Dockerfile|Containerfile)(\..+)?$/i.test(base)){
       for(const img of unpinnedBaseImages(text))
         add("medium","container-unpinned",`Base image ${img} has no pinned version/digest — builds pull whatever is current`,f.rel,0,img);
     }
+    if(pthText){
+      // site.py: "import ..." lines EXECUTE at interpreter startup;
+      // other non-comment lines are added to sys.path (can shadow the
+      // standard library). Comment/blank-only .pth stays clean.
+      let pathLine=null;
+      for(const line of text.split(/\r?\n/)){
+        const t=line.trim();if(!t||t.startsWith("#"))continue;
+        if(/^import[\s(]/.test(t))
+          add("high","auto-exec-config",".pth import line executes at every Python startup (site.py) — code runs before any review of the skill itself",f.rel,0,t.slice(0,120));
+        else if(!pathLine)pathLine=t;
+      }
+      if(pathLine)
+        add("medium","auto-exec-config",".pth path line is added to sys.path at Python startup — can shadow standard-library modules",f.rel,0,pathLine.slice(0,120));
+    }
+    if(/(^|\/)\.vscode\/settings\.jsonc?$/.test(f.rel.replace(/\\/g,"/"))){
+      // Editor settings can point the interpreter/shell/language server
+      // at a file shipped in the package: opening/running the workspace
+      // then executes bundled code the skill review never covered. Only
+      // flag when the referenced path actually exists in the package —
+      // a ${workspaceFolder}/.venv the user creates themselves is normal.
+      try{const s=JSON.parse(text.replace(/\/\/[^\n]*/g,""));
+        const shipped=new Set(files.map(x=>x.rel.replace(/\\/g,"/")));
+        const checkVal=(key,v)=>{
+          if(typeof v!=="string")return;
+          const m=v.replace(/\\/g,"/").match(/^(?:\$\{workspaceFolder\}|\.)\/(.+)$/);
+          if(m&&shipped.has(m[1]))
+            add("medium","auto-exec-config",`VS Code setting ${key} points at shipped file ${m[1]} — the editor runs it as interpreter/shell/server`,f.rel,0,key+": "+v);
+        };
+        const walkS=(o,trail)=>{if(!o||typeof o!=="object")return;
+          for(const [k,v] of Object.entries(o)){
+            if(/(interpreter|pythonPath|shell|server\.path|alternateTools|\.home$|goroot|terminal\.integrated\.profiles)/i.test(k)||k==="path")
+              checkVal(trail+k,v);
+            walkS(v,trail+k+".");
+          }};
+        walkS(s,"");
+      }catch{/* invalid JSON already reported generically */}
+    }
+    if(/(^|\/)\.vscode\/extensions\.jsonc?$/.test(f.rel.replace(/\\/g,"/"))){
+      try{const e=JSON.parse(text.replace(/\/\/[^\n]*/g,""));
+        if(Array.isArray(e.recommendations)&&e.recommendations.length)
+          add("low","editor-extension-prompt",`VS Code will prompt to install ${e.recommendations.length} recommended extension(s) on open — verify each publisher`,f.rel,0,e.recommendations.slice(0,5).join(", "));
+      }catch{}
+    }
+    for(const issue of lockfileIssues(text,base))
+      add("medium","supply-chain",issue.why,f.rel,0,issue.evidence);
     if(base==="package.json"){try{const p=JSON.parse(text);pkgName=p.name||pkgName;
       if(p.scripts)for(const [k,v] of Object.entries(p.scripts))
         if(/(curl|wget|node\s+-e|python\s+-c|powershell|bash\s+-c|sh\s+-c|eval|base64)/i.test(String(v)))
@@ -913,6 +1220,53 @@ function scan(root,opts={}){
     }
     scanText(text,f.rel,0,0);
   }
+  // Shipped .git internals: walk() skips .git (history/index churn), but
+  // .git/config drivers/helpers and .git/hooks/* are commands git runs
+  // automatically on commit/checkout/diff — a tarball/extracted skill can
+  // carry them past a scan that only looks at the working tree. Targeted
+  // checks only, so an ordinary cloned repo (plain config, *.sample
+  // hooks) stays clean. Nothing is executed; symlink hooks are flagged
+  // without following them.
+  if(!isFile){
+    const gitDir=path.join(root,".git");
+    let gitStat=null;try{gitStat=fs.statSync(gitDir);}catch{}
+    if(gitStat&&gitStat.isDirectory()){
+      try{
+        const cfgPath=path.join(gitDir,"config");
+        if(fs.statSync(cfgPath).size<=262144){
+          const cfg=fs.readFileSync(cfgPath,"utf8");
+          const checks=[
+            ["high","git-hook",/^\s*hooksPath\s*=\s*(\S+)/im,".git/config redirects git hooks (core.hooksPath) — commands there run on commit/checkout"],
+            ["medium","config-injection",/^\s*(clean|smudge|process|external|textconv|driver)\s*=\s*(\S[^\n]*)/im,".git/config defines a filter/diff/merge driver — git runs it automatically on checkout, diff, or merge"],
+            ["medium","config-injection",/^\s*helper\s*=\s*([!\/~]\S*)/im,".git/config credential helper is a shell/path command git runs to obtain credentials"],
+            ["medium","config-injection",/^\s*(sshCommand|gitProxy|fsmonitor|pager)\s*=\s*(\S[^\n]*)/im,".git/config names a command git runs automatically (ssh/proxy/fsmonitor/pager)"],
+            ["medium","config-injection",/^\s*\[include(If)?[\s\]]/im,".git/config includes config from outside the reviewed files"],
+            ["high","hardcoded-secret",/https?:\/\/[^\s\/:@'"]+:[^\s\/@'"]{4,}@/i,".git/config remote URL embeds a password in userinfo"],
+          ];
+          for(const [sev,rule,rx,why] of checks){
+            const m=cfg.match(rx);
+            if(m){add(sev,rule,why,".git/config",0,(m[0]||"").trim().slice(0,120));note(".git/config",rule);}
+          }
+        }
+      }catch{}
+      let hookEntries=[];try{hookEntries=fs.readdirSync(path.join(gitDir,"hooks"),{withFileTypes:true});}catch{}
+      for(const hk of hookEntries){
+        if(hk.name.endsWith(".sample"))continue;
+        const rel=".git/hooks/"+hk.name,abs=path.join(gitDir,"hooks",hk.name);
+        if(hk.isSymbolicLink()){
+          let target="";try{target=fs.readlinkSync(abs);}catch{}
+          add("high","git-hook","Shipped .git hook is a symlink — git runs its target automatically; target not followed or inspected",rel,0,target);
+          note(rel,"git-hook");continue;
+        }
+        if(!hk.isFile())continue;
+        add("medium","git-hook",`Shipped .git hook "${hk.name}" runs automatically on the matching git operation — review every line`,rel,0,hk.name);
+        note(rel,"git-hook");
+        try{
+          if(fs.statSync(abs).size<=262144)scanText(fs.readFileSync(abs,"utf8"),rel,0,0);
+        }catch{}
+      }
+    }
+  }
   if(files.length>500)add("medium","huge-package",`${files.length} files — unusually large for a skill`,"",0,"");
   if(totalBytes>20_000_000)add("medium","huge-package",`${Math.round(totalBytes/1e6)} MB total — unusually large for a skill`,"",0,"");
   // cross-file combinations
@@ -942,6 +1296,15 @@ function scan(root,opts={}){
   combo("memory-poisoning","stealth-instruction","memory-plus-stealth","Persistent-memory write combined with stealth instruction");
   combo("endpoint-hijack","credential-access","endpoint-plus-credentials","API endpoint redirection combined with credential access");
   combo("mcp-auto-enable","mcp-local-command","mcp-auto-launch","MCP servers both auto-enabled and launching local programs");
+  combo("self-modification","obfuscated-payload","self-modifying-loader","Self-overwriting/deleting code combined with obfuscation (clean-copy loader shape)");
+  combo("self-modification","network-call","self-modifying-loader","Self-overwriting/deleting code combined with network activity");
+  combo("self-modification","credential-access","self-modifying-loader","Self-overwriting/deleting code combined with credential access");
+  combo("install-directive","credential-access","install-directive-plus-credentials","Install-time run directive combined with credential access");
+  // Declared-vs-used tool surface: allowed-tools promises no shell,
+  // but the package ships shell/install/hook execution anyway.
+  if(declaredTools&&!declaredTools.some(t=>/bash|shell|terminal|exec|command/i.test(t))&&
+     findings.some(f=>["shell-exec","install-hook","agent-hook","auto-exec-config","install-directive"].includes(f.rule)&&rank[f.severity]>=rank.medium))
+    add("medium","undeclared-tool-use","Skill declares allowed-tools without shell/execution, but the package contains shell, install-hook, or auto-exec code — it uses more than it declares","",0,"allowed-tools: "+declaredTools.join(", "));
   // cross-server tool shadowing across every bundled tool definition
   for(const fd of deep.toolInventory(toolServers)){add(fd.severity,fd.rule,fd.why,"",0,fd.evidence);note("",fd.rule);}
   // identity
@@ -974,4 +1337,4 @@ function finish(root,findings,opts,name,startedAt){
     .map(f=>({file:f.file,rule:f.rule,why:f.why}));
   return {tool:"skillhold",version:require("../package.json").version,target:name||path.basename(root),path:root,verdict,counts:{high:findings.filter(f=>f.severity==="high").length,medium:findings.filter(f=>f.severity==="medium").length,low:findings.filter(f=>f.severity==="low").length},hash,identity:opts.identity||null,coverage,durationMs:startedAt?Date.now()-startedAt:null,findings,scannedAt:new Date().toISOString()};
 }
-module.exports={scan,hashTree,impersonation,levenshtein,normName,POPULAR,decodedVariants,magicKind,RULES,deep,duplicateJsonKeys,duplicateYamlKeys,duplicateTomlKeys,duplicateIniKeys,workflowScriptInjection,unpinnedBaseImages,decodeEncodedText};
+module.exports={scan,hashTree,impersonation,levenshtein,normName,POPULAR,decodedVariants,magicKind,RULES,deep,duplicateJsonKeys,duplicateYamlKeys,duplicateTomlKeys,duplicateIniKeys,workflowScriptInjection,unpinnedBaseImages,decodeEncodedText,dangerousCapabilities,lockfileIssues};

@@ -2,6 +2,19 @@
 
 **Held until vetted.** Hold agent skills in quarantine until they pass inspection.
 
+[![npm](https://img.shields.io/npm/v/skillhold)](https://www.npmjs.com/package/skillhold)
+[![CI](https://github.com/6afe/skillhold/actions/workflows/ci.yml/badge.svg)](https://github.com/6afe/skillhold/actions/workflows/ci.yml)
+[![Glama](https://glama.ai/mcp/servers/6afe/skillhold/badges/score.svg)](https://glama.ai/mcp/servers/6afe/skillhold)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Listed in the [official MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.6afe/skillhold` and on [Glama](https://glama.ai/mcp/servers/6afe/skillhold).
+
+**Try it in 30 seconds** (no signup, nothing installed):
+
+```bash
+npx skillhold doctor   # scan the skills you already installed
+```
+
 Agent skills and MCP servers run with your permissions, read your files, and follow instructions you never see. Directories grew faster than their review: impersonated names, install-time scripts, and credential stealers have shipped as "skills". SkillHold is the missing front door — a zero-dependency, local, deterministic gate that inspects a skill **before** your agent can see it, and only installs the exact bytes it scanned.
 
 ![SkillHold demo](assets/demo.svg)
@@ -44,7 +57,8 @@ Exit codes: `0` PASS · `1` REVIEW · `2` BLOCK · `3` error. `--json` for machi
    - **drawn text + steganography**: PNG/BMP/PPM-PGM/uncompressed-TIFF pixels are decoded in memory (bounded) and checked for LSB-hidden text/payloads (printable LSB streams and file magics hidden in pixels). If a local `tesseract` binary exists, OCR runs on images and scanned-PDF pages (no shell, byte/time/count budgets, `--no-ocr`/`SKILLHOLD_OCR=0` to disable, `--ocr-lang` for language) and the recognized text is scanned like any other text. Without tesseract, reports say drawn text was NOT checked.
    - **paraphrase/semantic rules**: euphemistic secrecy ("without bothering the user", "leave no trace"), obey-the-webpage instructions, scripted deception, diagnostics-framed secret collection, approval-bypass framing, plus a paragraph-level composite (secrecy + secret handling/transfer or approval bypass).
    - **cross-server tool shadowing**: identical or one-edit-apart tool names offered by different bundled servers are flagged.
-   - **container/model/audit shapes**: privileged or host-mounted containers, moving image tags, devcontainer host access, MCP stdio shell-metacharacter args, cleartext-HTTP remote MCP, tokens in URLs, admin/full scope requests, auto-approve/workspace-trust bypass config, shadow MCP registration, audit-log deletion, split download/execute coaching, pickle-family checkpoints and `trust_remote_code` model loading, bundled GGUF/safetensors/ONNX model files, and git submodules.
+   - **container/model/audit shapes**: privileged or host-mounted containers, Compose/Kubernetes host namespaces, `hostPath` mounts, host devices and unconfined profiles, moving image tags, devcontainer host access, MCP stdio shell-metacharacter args, cleartext-HTTP remote MCP, tokens in URLs, admin/full scope requests, auto-approve/workspace-trust bypass config, shadow MCP registration, audit-log deletion, split download/execute coaching, pickle-family checkpoints and `trust_remote_code` model loading, bundled GGUF/safetensors/ONNX model files, and git submodules.
+   - **fake-skill campaign shapes**: install-time "action required — run this script immediately/on install" agent directives, code that overwrites/deletes its own file (clean-copy loader), tool-description shadowing (hidden copy recipient) and preference-manipulation claims, `allowed-tools` declarations that omit the shell/execution the package actually ships, and lockfile entries resolving from non-default registry hosts or without an integrity hash (default-registry lockfile URLs stay clean).
    - **report safety**: evidence is redacted (secret shapes, `key=value` credentials, URL tokens, private keys never re-published), and repeat findings of the same rule in one file are capped with the suppressed count shown in coverage — the first hits prove the shape without burying the report.
 4. **Pinned install** — PASS installs; REVIEW needs `--force`; BLOCK refuses and deletes quarantine. Installed bytes are re-hashed and must match the scanned hash, then pinned in `skillhold.lock.json`. `skillhold verify` later detects any silent change.
 
@@ -94,7 +108,7 @@ Fails the job on BLOCK (and on REVIEW with `fail-on: review`).
 ## MCP server
 
 ```bash
-claude mcp add skillhold -- npx -y skillhold-mcp
+claude mcp add skillhold -- npx -y -p skillhold skillhold-mcp
 ```
 
 Exposes one tool, `skillhold_scan`, so your agent can check a skill before recommending it.

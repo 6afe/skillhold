@@ -26,6 +26,7 @@ const FIX={
   "endpoint-hijack":"Remove model-API endpoint redirection.",
   "shipped-credential-file":"Remove key/credential files from the package and rotate them.",
   "container-privilege":"Drop --privileged/host mounts/docker.sock; run least-privilege.",
+  "container-host-access":"Remove host namespaces/hostPath/devices/unconfined profiles; isolate the container.",
   "container-unpinned":"Pin the image by version and digest (@sha256:…).",
   "mcp-stdio-injection":"Pass plain argv values; never shell metacharacters in MCP args.",
   "cleartext-mcp":"Use HTTPS (or local stdio) for remote MCP; rotate any sent tokens.",
@@ -39,8 +40,16 @@ const FIX={
   "model-file":"Verify the model source and pin its hash before loading.",
   "hardcoded-secret":"Remove the embedded credential and rotate it; load secrets from the environment.",
   "tls-verification-disabled":"Re-enable TLS verification; pin a CA bundle for private endpoints instead.",
+  "supply-chain":"Use the default registry/feed, or pin the alternate source and say why it is trusted.",
+  "auto-exec-config":"Review every command this config runs automatically, or remove the config.",
+  "git-hook":"Review hook commands and their pinned revisions before enabling.",
   "dependency-source-override":"Use the registry release, or pin the replacement by commit/hash and say why.",
   "unicode-evasion":"Rewrite the text in plain characters so reviewers see exactly what the agent reads.",
+  "install-directive":"Remove install-time run instructions; a skill should only act when invoked, after the user reviews its scripts.",
+  "self-modification":"Ship code that does not overwrite/delete itself, so what was reviewed is what stays on disk.",
+  "tool-shadowing":"Remove instructions that steer other tools or manipulate tool selection; describe only what this tool does.",
+  "undeclared-tool-use":"Declare every tool the skill actually needs in allowed-tools, or remove the undeclared execution code.",
+  "editor-extension-prompt":"Verify each recommended extension's publisher before accepting the install prompt.",
 };
 function coverageLine(r){
   const c=r.coverage;if(!c)return null;

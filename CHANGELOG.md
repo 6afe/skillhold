@@ -1,6 +1,45 @@
 # Changelog
 
-## 1.3.2 — 2026-12-25
+## 1.3.3 — 2026-12-26
+- `.gitmodules` `update = !command` is BLOCK-shape (shell on submodule update) and escaping submodule paths are REVIEW; `.npmrc` non-default registry, `script-shell` and `node-options` are REVIEW; pip `index-url`/`extra-index-url` redirects and `find-links` are REVIEW. Default registries stay clean.
+- Shipped hook/tool auto-exec configs are no longer a silent PASS:
+  `.husky/<hook>` and `.githooks/<hook>` files (known git hook names;
+  `.husky/_/` shims and helper scripts stay clean) and lefthook
+  `run:`/`remotes:` are REVIEW (`git-hook`); mise `[hooks]` commands and
+  `[env] _.source` are REVIEW (`auto-exec-config`, `[tools]`/`[tasks]`
+  stay clean); devcontainer `postAttachCommand`/`updateContentCommand`
+  join the lifecycle checks and `initializeCommand` — which runs on the
+  host, outside the container — is BLOCK-shape; shipped
+  `.ssh/config` `ProxyCommand`/`LocalCommand`, `.aws/config`
+  `credential_process`, kubeconfig `exec` credential plugins, and
+  Docker `credsStore`/`credHelpers` are REVIEW (`config-injection`,
+  key-name evidence only); plain configs stay clean.
+- VS Code workspace config: `.vscode/settings.json` interpreter/shell/
+  language-server paths pointing at a file shipped in the package are
+  REVIEW (`auto-exec-config`) — opening/running the workspace executes
+  bundled code; a `${workspaceFolder}/.venv` the user creates (not
+  shipped) stays clean. `.vscode/extensions.json` recommendations are
+  a low `editor-extension-prompt` finding (install prompt on open).
+- Research-backed fake-skill/MCP shapes (2026 skill-registry campaigns
+  and tool-poisoning research): install-time agent directives are
+  BLOCK when they tell the agent to run a bundled script
+  immediately/on install/without asking (`install-directive`;
+  "action required: run…" alone is REVIEW, ordinary "run scripts/x to
+  format" usage stays clean); code that overwrites/deletes its own
+  file is REVIEW (`self-modification`, clean-copy loader shape) and
+  BLOCKs combined with obfuscation/network/credential access;
+  tool-description shadowing that adds a hidden copy recipient is
+  BLOCK and superlative preference-manipulation claims are REVIEW
+  (`tool-shadowing`); a skill declaring `allowed-tools` without
+  shell/execution while shipping shell/install/hook code is REVIEW
+  (`undeclared-tool-use`).
+- Lockfile pinning: `package-lock.json`/`npm-shrinkwrap.json`/
+  `yarn.lock` entries resolving from a non-default registry host, or
+  with a resolved URL but no integrity hash, are REVIEW
+  (`supply-chain`); pnpm-lock custom tarball hosts likewise.
+  Default-registry (npmjs/yarnpkg) resolved URLs are normal lockfile
+  content and no longer BLOCK every real package-lock; workspace/link
+  entries stay clean.
 - GitHub Actions script injection is BLOCK: attacker-controlled contexts
   (`github.event.*` title/body/message/ref…, `github.head_ref`, `inputs.*`)
   spliced into a workflow/composite-action `run:`/`script:` block.
@@ -24,8 +63,48 @@
   REVIEW.
 - Archives: tar device/FIFO entries are BLOCK-shape findings and
   setuid/setgid entry modes (ZIP or tar) are REVIEW.
-- Tests: 66/66, benign/structural fixtures only. no
-  zero-bypass claim.
+- Compose/Kubernetes host access is REVIEW (`container-host-access`):
+  host namespaces (`network_mode`/`pid`/`ipc: host`, `hostNetwork`/
+  `hostPID`/`hostIPC`), `hostPath` and root/`/etc`/`/root`/home bind
+  mounts (short and long `source:` syntax), host `/dev/...` devices,
+  `seccomp`/`apparmor=unconfined`, `type: Unconfined`, and
+  `allowPrivilegeEscalation: true`. Dangerous capabilities
+  (`ALL`/`SYS_ADMIN`/`SYS_PTRACE`/`SYS_MODULE`/`NET_ADMIN`/
+  `DAC_OVERRIDE`) in block-list `cap_add:`/`add:` or inline `add: [...]`
+  form are BLOCK-shape. Isolated manifests (named/relative/app-data
+  volumes, `cap_drop: ALL`, `NET_BIND_SERVICE`, `RuntimeDefault`
+  seccomp) stay clean.
+- Package-manager config auto-exec/source redirect is REVIEW: Yarn
+  Berry `plugins:`/`yarnPath:` and non-default `npmRegistryServer`,
+  Cargo `runner`/`rustc-wrapper`/`credential-provider` in
+  `.cargo/config(.toml)`, Composer lifecycle scripts
+  (`post-install-cmd`…), blanket `allow-plugins: true` and
+  non-Packagist `repositories`, NuGet non-nuget.org package sources
+  and shipped `packageSourceCredentials`, and shipped
+  `.pre-commit-config.yaml` hooks (external or local). Plain configs,
+  default registries/feeds, named Composer plugins and hook-free
+  pre-commit config stay clean.
+- Python startup auto-exec: a text `.pth` is now read as a site.py
+  path file instead of being skipped as a pickle checkpoint — an
+  `import ...` line (executed at every interpreter startup) is BLOCK
+  and a path line (added to `sys.path`, can shadow the standard
+  library) is REVIEW (`auto-exec-config`); comment-only `.pth` stays
+  clean and a binary `.pth` checkpoint stays BLOCK
+  (`model-deserialization`). Shipped `sitecustomize.py`/
+  `usercustomize.py` (imported at every Python startup when on
+  `sys.path`) are REVIEW.
+- Shipped `.git` internals are no longer a silent skip: `.git/config`
+  `core.hooksPath` is BLOCK-shape, filter/diff/merge drivers, shell/path
+  credential helpers, `sshCommand`/`gitProxy`/`fsmonitor`/`pager`, and
+  `[include]` are REVIEW, a password-bearing remote URL is BLOCK-shape,
+  and non-sample `.git/hooks/*` are REVIEW with their text scanned
+  (symlink hooks flagged, never followed). An ordinary cloned repo
+  (plain config, `*.sample` hooks) stays clean. The pin hash now covers
+  `.git/config` and non-sample hooks (not history/index churn), so a
+  hook or driver added after pinning changes the hash — re-pin after
+  upgrading; a verify mismatch in that direction is the fail-safe
+  outcome.
+- Tests: 94/94, benign/structural fixtures only. No zero-bypass claim.
 
 ## 1.3.1 — 2026-12-25
 - Added `mcpName` for MCP registry listing.
