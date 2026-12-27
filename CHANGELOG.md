@@ -1,5 +1,87 @@
 # Changelog
 
+## 1.4.0 — 2026-12-27
+- The `skillhold_scan` MCP tool now declares all four tool
+  annotations (`readOnlyHint:true`, `destructiveHint:false`,
+  `idempotentHint:true`, `openWorldHint:false` — it only reads a
+  local folder, never executes or fetches). Directories that reject
+  tools missing annotations (flagged by M8ven's audit) can now list
+  it cleanly.
+- Build-tool auto-load surfaces are REVIEW: MSBuild
+  `Directory.Build.props`/`Directory.Build.targets` with an `Exec`
+  task or `UsingTask` (`auto-exec-config`, auto-imported into every
+  project below it), node-gyp `binding.gyp` command expansions
+  (`<!(...)`) and `actions` (`install-hook`), shipped Gradle init
+  scripts (`init.gradle(.kts)`, `.gradle/init.d/…`), and Maven
+  `.mvn/extensions.xml` core extensions / `.mvn/jvm.config` JVM
+  agents. Property-only Directory.Build files, source-only
+  binding.gyp, plain `build.gradle`, empty extensions and heap-only
+  jvm.config stay clean. `.props`/`.targets`/`.csproj`/`.gyp`/
+  `.gradle` files are now scanned as text.
+- IaC apply-time execution is REVIEW (`shell-exec`): Terraform
+  `provisioner "local-exec"/"remote-exec"`, `data "external"`, and
+  Ansible `shell`/`raw`/`command` tasks. Plain resources/tasks stay
+  clean.
+- Desktop-app sandbox-off config is REVIEW (`broad-permissions`):
+  Electron `nodeIntegration:true`, `contextIsolation:false`,
+  `webSecurity:false`, `allowRunningInsecureContent:true`, and Tauri
+  allowlist/shell `all:true` or filesystem scope `**`. Secure values
+  stay clean.
+- Unsafe archive extraction is REVIEW (`unsafe-extraction`):
+  unfiltered `extractall(...)` (zip/tar slip) and
+  `tar --absolute-names`/`-P`; `filter="data"` extraction stays clean.
+- Signed-binary proxy execution is BLOCK-shape (`lolbin-exec`):
+  `mshta`/`wscript`/`cscript` on remote/script URLs, `rundll32`
+  javascript:/url.dll/ShellExec, `regsvr32 /i:http… scrobj.dll`,
+  `installutil` with `/U`/URL/DLL. Stripping macOS Gatekeeper
+  quarantine (`xattr -d com.apple.quarantine`, `spctl --add`,
+  `csrutil`) is BLOCK-shape (`security-bypass`); `osascript` shell
+  scripts are REVIEW. Plain `rundll32` exports and `xattr -l` stay
+  clean.
+- SQL that leaves the database is REVIEW (`sql-exec`): `xp_cmdshell`,
+  `COPY … TO/FROM PROGRAM`, `INTO OUTFILE/DUMPFILE`, `LOAD_FILE`,
+  `pg_read/write_file`, `LOAD DATA INFILE`; `.sql` files are now
+  scanned as text. Ordinary queries stay clean.
+- Build-wrapper toolchain redirects are REVIEW (`supply-chain`): Gradle/
+  Maven wrapper `distributionUrl` pointing away from the official
+  distribution hosts (the wrapper downloads and runs its toolchain from
+  there). Official hosts stay clean.
+- `.pnpmfile` install hooks and `bunfig.toml` `preload` are REVIEW
+  (`auto-exec-config`); a non-default bunfig registry is REVIEW
+  (`supply-chain`). Plain bunfig with the default registry stays clean.
+- Install-time build surfaces are REVIEW (`install-hook`):
+  `pyproject.toml` `backend-path` or a non-mainstream `build-backend`,
+  and gemspec native `extensions`. Mainstream backends stay clean.
+- Shipped persistence surfaces are flagged by presence, not just
+  content: shell startup files, `crontab`, systemd `.service`/`.timer`,
+  `.desktop` `Exec`, and launchd plist `ProgramArguments` are REVIEW;
+  a shipped SSH `authorized_keys` is BLOCK-shape (`persistence`).
+- Dockerfile `ONBUILD` (fires in downstream builds) is REVIEW
+  (`auto-exec-config`) and `COPY --from=<external image>` with no
+  pinned version/digest is REVIEW (`container-unpinned`); stage-name
+  and pinned copies stay clean.
+- Browser-extension `manifest.json` permission surface is REVIEW
+  (`broad-permissions`): `<all_urls>`/`*://*/*` host access, sensitive
+  permissions (cookies/history/webRequest/debugger/nativeMessaging…),
+  all-sites content scripts and externally-connectable matches; a
+  self-hosted `update_url` is REVIEW (`supply-chain`, updates bypass
+  store review). Narrow host patterns, storage/activeTab and PWA
+  manifests stay clean.
+- Userscript (`*.user.js`) metadata is REVIEW: all-sites
+  `@match`/`@include` and powerful `@grant`s (GM_xmlhttpRequest,
+  unsafeWindow, GM_cookie) are `broad-permissions`; remote
+  `@require`/`@updateURL`/`@downloadURL` are `supply-chain`. Narrow
+  match with `@grant none` stays clean.
+- XML external entities (`<!ENTITY … SYSTEM/PUBLIC …>`, XXE) are
+  BLOCK-shape (`xml-external-entity`) and YAML language-specific
+  object tags (`!!python/object…`, `!!ruby/object`, …) are BLOCK-shape
+  (`unsafe-deserialization`) wherever they ship, not only next to an
+  unsafe loader call. Internal entities and plain YAML stay clean.
+- Deno `--allow-all` / `-A` / `--allow-run` / `--allow-ffi` (and
+  `permissions.all`) are REVIEW (`broad-permissions`) — the permission
+  sandbox is effectively off. Scoped grants stay clean.
+- Tests: 113/113, benign/structural fixtures only. No zero-bypass claim.
+
 ## 1.3.3 — 2026-12-26
 - `.gitmodules` `update = !command` is BLOCK-shape (shell on submodule update) and escaping submodule paths are REVIEW; `.npmrc` non-default registry, `script-shell` and `node-options` are REVIEW; pip `index-url`/`extra-index-url` redirects and `find-links` are REVIEW. Default registries stay clean.
 - Shipped hook/tool auto-exec configs are no longer a silent PASS:

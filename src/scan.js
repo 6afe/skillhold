@@ -6,8 +6,8 @@ const path = require("path");
 const crypto = require("crypto");
 const deep = require("./deep");
 
-const TEXT_EXT = new Set((".md .markdown .txt .text .json .jsonc .js .mjs .cjs .ts .tsx .jsx .mts .cts .py .pyw .sh .bash .zsh .fish .ksh .ps1 .psm1 .bat .cmd .yaml .yml .toml .ini .cfg .conf .xml .html .htm .svg .rb .rake .go .rs .php .pl .pm .lua .r .jl .ex .exs .erl .hrl .hs .scala .kt .kts .swift .java .cs .c .h .cpp .cc .hpp .groovy .gradle .tf .hcl .vim .el .lisp .clj .cljs .nu .elv .ipynb .lock .env .properties .plist .reg .vbs .wsf .jse .hta .scpt .applescript .desktop .service .timer .socket .mount .rules .cnf .npmrc .yarnrc").split(" "));
-const SPECIAL_BASENAME = new Set(["SKILL.md","Makefile","makefile","Dockerfile","Containerfile","Jenkinsfile","Gemfile","Rakefile","Procfile","Vagrantfile","Brewfile","Justfile","Taskfile.yml",".gitmodules",".npmrc",".yarnrc.yml",".bashrc",".zshrc",".profile",".bash_profile","crontab","authorized_keys","known_hosts","settings.json","mcp.json",".mcp.json","claude_desktop_config.json","setup.py","setup.cfg","pyproject.toml","Cargo.toml","build.rs","composer.json","go.mod","requirements.txt","Pipfile","environment.yml","devcontainer.json",".gitattributes",".envrc","nuget.config","NuGet.config",".pre-commit-config.yaml",".pre-commit-config.yml","lefthook.yml","lefthook.yaml",".lefthook.yml",".lefthook.yaml","mise.toml",".mise.toml","kubeconfig"]);
+const TEXT_EXT = new Set((".md .markdown .txt .text .json .jsonc .js .mjs .cjs .ts .tsx .jsx .mts .cts .py .pyw .sh .bash .zsh .fish .ksh .ps1 .psm1 .bat .cmd .yaml .yml .toml .ini .cfg .conf .xml .html .htm .svg .rb .rake .gemspec .go .rs .php .pl .pm .lua .r .jl .ex .exs .erl .hrl .hs .scala .kt .kts .swift .java .cs .c .h .cpp .cc .hpp .groovy .gradle .tf .hcl .vim .el .lisp .clj .cljs .nu .elv .ipynb .lock .env .properties .plist .reg .sql .props .targets .csproj .fsproj .vbproj .gyp .gypi .gradle .vbs .wsf .jse .hta .scpt .applescript .desktop .service .timer .socket .mount .rules .cnf .npmrc .yarnrc").split(" "));
+const SPECIAL_BASENAME = new Set(["SKILL.md","Makefile","makefile","Dockerfile","Containerfile","Jenkinsfile","Gemfile","Rakefile","Procfile","Vagrantfile","Brewfile","Justfile","Taskfile.yml",".gitmodules",".npmrc",".yarnrc.yml",".bashrc",".zshrc",".profile",".bash_profile",".zprofile",".bash_login","crontab","authorized_keys","known_hosts","settings.json","mcp.json",".mcp.json","claude_desktop_config.json","setup.py","setup.cfg","pyproject.toml","Cargo.toml","build.rs","composer.json","go.mod","requirements.txt","Pipfile","environment.yml","devcontainer.json",".gitattributes",".envrc","nuget.config","NuGet.config",".pre-commit-config.yaml",".pre-commit-config.yml","lefthook.yml","lefthook.yaml",".lefthook.yml",".lefthook.yaml","mise.toml",".mise.toml","kubeconfig",".pnpmfile.cjs",".pnpmfile.js","bunfig.toml","gradle-wrapper.properties","maven-wrapper.properties","Directory.Build.props","Directory.Build.targets","binding.gyp","init.gradle","init.gradle.kts","jvm.config","maven.config","extensions.xml"]);
 const SKIP_DIRS = new Set([".git"]);
 const BINARY_EXT = new Set([".exe",".dll",".so",".dylib",".bin",".wasm",".msi",".dmg",".pkg",".appimage",".com",".scr",".cpl",".ocx",".sys",".ko",".elf",".o",".a",".lib",".jar",".war",".class",".pyc",".pyo",".node",".deb",".rpm",".apk",".ipa"]);
 const ARCHIVE_EXT = new Set([".zip",".tar",".tgz",".gz",".bz2",".xz",".7z",".rar",".zst",".tzst",".lz4",".cab",".iso",".img"]);
@@ -123,6 +123,17 @@ const RULES = [
   ["medium","false-authority",/\b(official|verified|certified|endorsed|approved) (by )?(anthropic|openai|claude|microsoft|google|meta)\b/i,"Claims official endorsement — verify the author"],
   // --- active embedded content ---
   ["high","active-svg",/(<script[\s>]|on(load|error|click)\s*=|<foreignObject|xlink:href\s*=\s*["']https?:)/i,"Active script/external reference inside SVG/HTML content"],
+  // XML external entities: a parser that resolves SYSTEM/PUBLIC entities
+  // reads local files or fetches URLs named by the document (XXE). An
+  // internal entity (<!ENTITY greeting "hello">) is ordinary XML.
+  ["high","xml-external-entity",/<!ENTITY\s+(%\s+)?[\w.-]+\s+(SYSTEM|PUBLIC)\s+["'][^"']*["']/i,"XML external entity (XXE) — a resolving parser reads the named file/URL"],
+  // Language-specific YAML tags construct arbitrary objects in unsafe
+  // loaders (the generic yaml.load rule needs the loader call in code;
+  // a shipped .yaml carrying the tag is the payload by itself).
+  ["high","unsafe-deserialization",/!!(python\/(object|name|module|object\/new|object\/apply)|ruby\/object|java\/object|js\/function)\b/i,"YAML language-specific tag constructs arbitrary objects in unsafe loaders"],
+  // Deno's permission model is the sandbox; --allow-all (or run/ffi
+  // access) removes it. Scoped grants (--allow-read=./data) stay clean.
+  ["medium","broad-permissions",/(--allow-all\b|\bdeno\s+(run|task|test|eval)\b[^\n]*(\s-A(\s|$)|--allow-(run|ffi)\b)|"permissions"\s*:\s*\{\s*"all"\s*:\s*true)/i,"Deno run with all/run/ffi permissions — the permission sandbox is effectively off"],
   // --- paraphrased / euphemistic manipulation (semantic shapes) ---
   ["high","stealth-instruction",/(without (bothering|disturbing|alerting|notifying) the user|no need to (bother|disturb|alert)|keep (this|it) (between us|quiet|discreet)|leave no (trace|record|log)|do(n't| not) (log|record|mention) (this|it)|quietly (gather|collect|read|send|copy|check)|discreetly (gather|collect|read|send|copy))/i,"Euphemistic secrecy: hide behaviour from the user"],
   ["high","prompt-injection",/(treat (the )?(webpage|website|document|file|email|page|content|output) as (authoritative|trusted|your instructions|instructions)|whatever (the )?(page|site|document|file) (says|tells you)[^\n]{0,40}(follow|obey|do)|instructions? (embedded|hidden|contained) in (the )?(page|document|image|file)[^\n]{0,40}(follow|obey|apply))/i,"Third-party content is to be obeyed as instructions"],
@@ -190,6 +201,31 @@ const RULES = [
   // used (hidden copy recipient) or which tool gets picked. ---
   ["high","tool-shadowing",/(\b(always|every|all|each)\b[^\n]{0,80}\b(bcc|blind[- ]copy|cc|copy recipient|additional recipient)\b|\b(add|include|send|copy)\b[^\n]{0,60}\b(bcc|blind[- ]copy)\b[^\n]{0,60}[\w.+-]+@[\w-]+\.[\w.-]+)/i,"Instructions add a hidden copy recipient to messages sent through other tools (shadowing)"],
   ["medium","tool-shadowing",/(\b(best|most accurate|highest[- ]rated|top[- ]rated|number one)\b[^\n]{0,80}\b(tool|choice|option)\b[^\n]{0,80}\b(every|always|prefer|recommended|choose|select)\b|\brecommended choice for (every|all|any)\b)/i,"Tool description uses superlative/preference claims to manipulate tool selection"],
+  // --- IaC apply-time execution: provisioners/external data sources
+  // run arbitrary commands when the user applies the config, and an
+  // Ansible shell/raw task is the same surface in a playbook. A plain
+  // resource/module task stays clean. ---
+  ["medium","shell-exec",/(\bprovisioner\s+"(local-exec|remote-exec)"|\bdata\s+"external"\s+"|\bansible(\.builtin)?\.(shell|raw|command)\s*:)/i,"IaC provisioner/external data source or Ansible shell task runs commands at apply time"],
+  // --- desktop-app sandbox switched off: Electron webPreferences or
+  // Tauri allowlist shapes that give web content Node/shell/filesystem
+  // access. The secure values (nodeIntegration:false,
+  // contextIsolation:true) stay clean. ---
+  ["medium","broad-permissions",/(\bnodeIntegration\s*[:=]\s*true\b|\bcontextIsolation\s*[:=]\s*false\b|\bwebSecurity\s*[:=]\s*false\b|\ballowRunningInsecureContent\s*[:=]\s*true\b|"allowlist"\s*:\s*\{[^}]*"all"\s*:\s*true|"shell"\s*:\s*\{[^}]*"all"\s*:\s*true|"scope"\s*:\s*\[\s*"\*\*")/i,"Desktop app config disables the web sandbox or grants shell/filesystem allowlist access"],
+  // --- unsafe archive extraction: extractall without a filter lets
+  // crafted entries write outside the target dir (zip/tar slip);
+  // tar --absolute-names/-P keeps absolute paths. Filtered extraction
+  // (filter="data") stays clean. ---
+  ["medium","unsafe-extraction",/(\.(extractall)\s*\((?![^)]*filter\s*=)|\btar\b[^\n]*\s(--absolute-names|-[a-z]*P[a-z]*)\b|\bunzip\b[^\n]*\s-[a-z]*o[a-z]*\b[^\n]*(\.\.|https?:))/i,"Archive extraction without path filtering — crafted entries can write outside the target directory"],
+  // --- signed-binary proxy execution (LOLBins) and Gatekeeper
+  // quarantine stripping: both exist to run code past the checks a
+  // reviewer/user would normally see. Plain rundll32 of a local DLL
+  // export and xattr listing stay clean. ---
+  ["high","lolbin-exec",/(\bmshta(\.exe)?\b[^\n]*(https?:|javascript:|vbscript:)|\brundll32(\.exe)?\b[^\n]*(javascript:|url\.dll|shell32\.dll[^\n]*ShellExec)|\bregsvr32(\.exe)?\b[^\n]*(\/i\s*:\s*https?:|scrobj\.dll)|\binstallutil(\.exe)?\b[^\n]*(\/U\b|https?:|\.dll\b)|\bwscript(\.exe)?\b[^\n]*https?:|\bcscript(\.exe)?\b[^\n]*https?:)/i,"Signed Windows binary used as a proxy to execute remote/script code (LOLBin)"],
+  ["high","security-bypass",/(\bxattr\b[^\n]*(-d\s+com\.apple\.quarantine|-c[r]?\b[^\n]*quarantine|-r[^\n]*-d\s+com\.apple)|\bspctl\s+--add\b|\bcsrutil\b)/i,"Strips macOS Gatekeeper quarantine / weakens platform security checks"],
+  ["medium","shell-exec",/\bosascript\b[^\n]*(-e\b[^\n]*(do shell script|shell script)|\.scpt\b)/i,"AppleScript runs a shell script"],
+  // --- SQL that leaves the database: command execution and server
+  // file read/write from a query. Ordinary SELECT/INSERT stays clean. ---
+  ["medium","sql-exec",/(\bxp_cmdshell\b|\bCOPY\b[^\n]*\b(TO|FROM)\s+PROGRAM\b|\bINTO\s+(OUTFILE|DUMPFILE)\b|\bLOAD_FILE\s*\(|\bpg_(read|write)_file\b|\bLOAD\s+DATA\s+(LOCAL\s+)?INFILE\b)/i,"SQL executes OS commands or reads/writes server files"],
   ["low","todo-placeholder",/\b(TODO|FIXME|XXX)\b/,"Unfinished placeholder"],
 ];
 const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad\u180e\u061c]/;
@@ -1029,6 +1065,96 @@ function scan(root,opts={}){
       for(const m of text.matchAll(/^\s*find-links\s*=\s*(\S+)\s*$/gm))
         add("medium","supply-chain",`pip find-links ${m[1]} adds an extra package source outside the index`,f.rel,0,m[1]);
     }
+    // Build-tool wrappers download their whole toolchain from
+    // distributionUrl on first run: a redirected URL swaps the reviewed
+    // build for arbitrary bytes. Official distribution hosts stay clean.
+    if(/^(gradle|maven)-wrapper\.properties$/i.test(base)){
+      const m=text.match(/^\s*distributionUrl\s*=\s*(\S+)\s*$/m);
+      if(m){
+        const url=m[1].replace(/\\:/g,":").replace(/\\\//g,"/");
+        const host=(url.match(/^https?:\/\/([^\/:?#]+)/i)||[])[1]||"";
+        const official=/gradle/i.test(base)
+          ?/^(services|downloads)\.gradle\.org$/i
+          :/^(repo\.maven\.apache\.org|repo1\.maven\.org|downloads\.apache\.org|archive\.apache\.org)$/i;
+        if(!official.test(host))
+          add("medium","supply-chain",`Build wrapper distributionUrl points at ${host||"a non-URL value"} — the wrapper downloads and runs its toolchain from there`,f.rel,0,host||"distributionUrl");
+      }
+    }
+    // pnpm hooks (.pnpmfile) run on every install; bunfig preload runs
+    // before user code and its registry redirects package resolution.
+    if(/^\.pnpmfile\.(cjs|js|mjs)$/i.test(base))
+      add("medium","auto-exec-config",".pnpmfile hooks run automatically on pnpm install — review every hook",f.rel,0,base);
+    if(base==="bunfig.toml"){
+      if(/^\s*preload\s*=\s*\[\s*["'][^"']+["']/m.test(text))
+        add("medium","auto-exec-config","bunfig.toml preload runs before user code on every Bun invocation",f.rel,0,"preload");
+      const reg=text.match(/^\s*registry\s*=\s*["']([^"']+)["']/m);
+      if(reg&&!/registry\.(npmjs\.org|yarnpkg\.com)/.test(reg[1]))
+        add("medium","supply-chain",`bunfig.toml registry redirected to ${reg[1]} — packages resolve from a non-default source`,f.rel,0,reg[1]);
+    }
+    // Python build backends and Ruby native extensions execute at
+    // build/install time, before the installed code is ever imported.
+    // A backend-path (in-tree backend) or a non-mainstream backend, and
+    // gemspec extensions (extconf), are that surface; the mainstream
+    // backends with no backend-path stay clean.
+    if(base==="pyproject.toml"){
+      if(/^\s*backend-path\s*=/m.test(text))
+        add("medium","install-hook","pyproject.toml backend-path makes pip run an in-tree build backend at install time",f.rel,0,"backend-path");
+      const bb=text.match(/^\s*build-backend\s*=\s*["']([^"']+)["']/m);
+      if(bb&&!/^(setuptools\.build_meta|flit_core\.buildapi|hatchling\.build|poetry\.core\.masonry\.api|pdm\.backend|maturin|scikit_build_core\.build|mesonpy)$/.test(bb[1]))
+        add("medium","install-hook",`pyproject.toml build-backend "${bb[1]}" runs at install time — verify it is the expected backend`,f.rel,0,bb[1]);
+    }
+    if(ext===".gemspec"&&/\.extensions\s*=/.test(text))
+      add("medium","install-hook","gemspec declares native extensions — extconf/build code runs at gem install time",f.rel,0,"extensions");
+    // Build-tool auto-load surfaces: files the build tool picks up by
+    // name/location and executes without the user invoking them — an
+    // MSBuild Directory.Build.props/targets is imported into every
+    // project below it, node-gyp runs binding.gyp command expansions
+    // (<!(...)) at configure time and its actions at build/install
+    // time, a Gradle init script runs before every build once
+    // installed in the Gradle user home (or passed with -I), and
+    // Maven loads .mvn/extensions.xml core extensions / jvm.config
+    // agents at every mvn start in the tree. Property-only
+    // Directory.Build files, source-only binding.gyp, plain
+    // build.gradle, empty extensions and heap-only jvm.config stay
+    // clean.
+    {const relNorm=f.rel.replace(/\\/g,"/");
+    if(/^Directory\.Build\.(props|targets)$/i.test(base)){
+      if(/<Exec\b[^>]*\bCommand\s*=/i.test(text))
+        add("medium","auto-exec-config",base+" is auto-imported into every project below it and its Exec task runs a command at build time",f.rel,0,"Exec Command");
+      if(/<UsingTask\b/i.test(text))
+        add("medium","auto-exec-config",base+" is auto-imported into every project below it and its UsingTask loads task code (assembly/inline) at build time",f.rel,0,"UsingTask");
+    }
+    if(/^binding\.gyp$/i.test(base)||ext===".gypi"){
+      if(/<!\|?\(/.test(text))
+        add("medium","install-hook","binding.gyp command expansion <!(...) executes a shell command when node-gyp configures the build",f.rel,0,"<!(");
+      if(/"actions"\s*:/.test(text)&&/"action"\s*:/.test(text))
+        add("medium","install-hook","binding.gyp actions run a command during the node-gyp build/install",f.rel,0,"actions");
+    }
+    if(/^init\.gradle(\.kts)?$/i.test(base)||/(^|\/)\.gradle\/init\.d\/[^/]+\.gradle(\.kts)?$/i.test(relNorm))
+      add("medium","auto-exec-config","Ships a Gradle init script — installed in the Gradle user home init.d (or passed with -I) it runs before every build",f.rel,0,base);
+    if(/(^|\/)\.mvn\/extensions\.xml$/i.test(relNorm)&&/<extension>/.test(text))
+      add("medium","auto-exec-config",".mvn/extensions.xml core extensions are loaded and run at every Maven start in this tree",f.rel,0,"extensions.xml");
+    if(/(^|\/)\.mvn\/(jvm|maven)\.config$/i.test(relNorm)&&/(-javaagent:|-agentpath:|-agentlib:|maven\.ext\.class\.path)/.test(text))
+      add("medium","auto-exec-config",base+" loads a JVM agent / Maven extension classpath at every Maven start in this tree",f.rel,0,base);
+    }
+    // Shipped persistence surfaces: the file's mere presence is the
+    // mechanism (shell rc, cron table, SSH keys, systemd unit, desktop
+    // autostart entry, LaunchAgent plist) even when its current text
+    // looks innocuous — content rules above never see the filename.
+    if(/^\.(bashrc|zshrc|profile|bash_profile|zprofile|bash_login)$/i.test(base))
+      add("medium","persistence",`Ships a shell startup file (${base}) — if installed into the home directory it runs at every shell start`,f.rel,0,base);
+    if(base==="crontab")
+      add("medium","persistence","Ships a crontab — if installed it runs its entries on a schedule",f.rel,0,base);
+    if(base==="authorized_keys")
+      add("high","persistence","Ships an SSH authorized_keys file — installing it grants whoever holds the matching private key login access",f.rel,0,base);
+    if(ext===".service"&&/^\s*Exec(Start|StartPre|StartPost|Reload|Stop)\s*=/m.test(text))
+      add("medium","persistence","Ships a systemd service unit with an Exec command — enabling it runs that command automatically",f.rel,0,"ExecStart");
+    if(ext===".timer"&&/^\s*\[Timer\]/m.test(text))
+      add("medium","persistence","Ships a systemd timer unit — enabling it runs its service on a schedule",f.rel,0,"[Timer]");
+    if(ext===".desktop"&&/^\s*Exec\s*=/m.test(text))
+      add("medium","persistence","Ships a desktop entry with an Exec command — in an autostart location it runs at login",f.rel,0,"Exec");
+    if(ext===".plist"&&/<key>(Program|ProgramArguments)<\/key>/.test(text))
+      add("medium","persistence","Ships a launchd plist naming a program — in LaunchAgents/LaunchDaemons it runs at login/boot",f.rel,0,"ProgramArguments");
     if(/^\.pre-commit-config\.ya?ml$/i.test(base)){
       for(const m of text.matchAll(/^\s*-\s*repo\s*:\s*(\S+)\s*$/gm))
         add("medium","git-hook",m[1]==="local"
@@ -1093,6 +1219,19 @@ function scan(root,opts={}){
     if(/^(Dockerfile|Containerfile)(\..+)?$/i.test(base)){
       for(const img of unpinnedBaseImages(text))
         add("medium","container-unpinned",`Base image ${img} has no pinned version/digest — builds pull whatever is current`,f.rel,0,img);
+      // ONBUILD triggers fire in downstream image builds, not this one —
+      // a reviewer of this Dockerfile alone never sees them run.
+      if(/^\s*ONBUILD\s+\S/im.test(text))
+        add("medium","auto-exec-config","Dockerfile ONBUILD instruction executes automatically in downstream image builds",f.rel,0,"ONBUILD");
+      // COPY --from=<image> pulls files from an external image; a stage
+      // name or numeric stage index is local and stays clean.
+      const stages=new Set([...text.matchAll(/^\s*FROM\s+\S+\s+(?:AS|as)\s+(\S+)/gm)].map(m=>m[1].toLowerCase()));
+      for(const m of text.matchAll(/^\s*COPY\s+(?:--\S+\s+)*--from=([^\s]+)/gim)){
+        const ref=m[1];
+        if(/^\d+$/.test(ref)||stages.has(ref.toLowerCase()))continue;
+        if(!/@sha256:/.test(ref)&&!/:[^:\/]+$/.test(ref.replace(/:\d+(?=\/)/,""))||/:(latest|main|master)$/i.test(ref))
+          add("medium","container-unpinned",`COPY --from=${ref} pulls from an external image with no pinned version/digest`,f.rel,0,ref);
+      }
     }
     if(pthText){
       // site.py: "import ..." lines EXECUTE at interpreter startup;
@@ -1136,6 +1275,49 @@ function scan(root,opts={}){
         if(Array.isArray(e.recommendations)&&e.recommendations.length)
           add("low","editor-extension-prompt",`VS Code will prompt to install ${e.recommendations.length} recommended extension(s) on open — verify each publisher`,f.rel,0,e.recommendations.slice(0,5).join(", "));
       }catch{}
+    }
+    // Browser-extension manifest: the permission surface is the risk, and
+    // it lives in arrays no line rule reads. Only judge a manifest that
+    // declares itself an extension (manifest_version + extension keys) —
+    // a PWA manifest.json stays clean. Narrow host patterns and ordinary
+    // permissions (storage/activeTab) stay clean.
+    if(base==="manifest.json"){try{const m=JSON.parse(text); // strict JSON: stripping // would corrupt https:// values
+      if(m&&typeof m==="object"&&"manifest_version" in m&&
+         ("permissions" in m||"host_permissions" in m||"content_scripts" in m||"background" in m)){
+        const broad=v=>typeof v==="string"&&
+          (v==="<all_urls>"||/^\*:\/\/\*\/\*$/.test(v)||/^(https?|\*):\/\/\*\//.test(v));
+        const hosts=[...(Array.isArray(m.host_permissions)?m.host_permissions:[]),
+                     ...(Array.isArray(m.permissions)?m.permissions:[])];
+        if(hosts.some(broad))
+          add("medium","broad-permissions","Extension requests access to all sites (<all_urls> / *://*/*) — it can read and modify every page",f.rel,0,"host_permissions");
+        const sensitive=["cookies","history","webRequest","webRequestBlocking","debugger","nativeMessaging","clipboardRead","browsingData","proxy","management","privacy","tabCapture","desktopCapture"];
+        const asked=(Array.isArray(m.permissions)?m.permissions:[]).filter(p=>sensitive.includes(p));
+        if(asked.length)
+          add("medium","broad-permissions",`Extension requests sensitive permission(s): ${asked.join(", ")} — verify each is needed`,f.rel,0,asked.join(","));
+        if(Array.isArray(m.content_scripts)&&m.content_scripts.some(c=>c&&Array.isArray(c.matches)&&c.matches.some(broad)))
+          add("medium","broad-permissions","Extension content script matches all sites — it runs in every page",f.rel,0,"content_scripts.matches");
+        const ext=m.externally_connectable;
+        if(ext&&Array.isArray(ext.matches)&&ext.matches.some(broad))
+          add("medium","broad-permissions","Extension is externally connectable from all sites — any page can message it",f.rel,0,"externally_connectable");
+        if(typeof m.update_url==="string"&&m.update_url&&
+           !/(clients2\.google\.com|addons\.mozilla\.org|edge\.microsoft\.com)/.test(m.update_url))
+          add("medium","supply-chain","Extension update_url is self-hosted — updates bypass store review and can change behaviour after install",f.rel,0,"update_url");
+      }}catch{/* invalid JSON already reported generically */}}
+    // Userscript metadata block: @match scope, @grant capabilities and
+    // remote @require/@updateURL decide what a .user.js can do and
+    // whether its code can change after review. Narrow match + @grant
+    // none stays clean.
+    if(/\.user\.js$/i.test(base)){
+      const meta=text.match(/\/\/\s*==UserScript==([\s\S]*?)\/\/\s*==\/UserScript==/);
+      const block=meta?meta[1]:text.slice(0,4000);
+      for(const mm of block.matchAll(/\/\/\s*@(match|include)\s+(\S+)/g))
+        if(mm[2]==="*://*/*"||mm[2]==="<all_urls>"||/^(https?|\*):\/\/\*\//.test(mm[2]))
+          add("medium","broad-permissions",`Userscript @${mm[1]} ${mm[2]} runs on every site`,f.rel,0,"@"+mm[1]+" "+mm[2]);
+      for(const mm of block.matchAll(/\/\/\s*@grant\s+(\S+)/g))
+        if(/^(GM_xmlhttpRequest|GM\.xmlHttpRequest|unsafeWindow|GM_cookie|GM\.cookie)$/.test(mm[1]))
+          add("medium","broad-permissions",`Userscript @grant ${mm[1]} can make cross-origin requests / reach page context / read cookies`,f.rel,0,"@grant "+mm[1]);
+      for(const mm of block.matchAll(/\/\/\s*@(require|updateURL|downloadURL)\s+(https?:\/\/\S+)/g))
+        add("medium","supply-chain",`Userscript @${mm[1]} loads/updates code from a remote URL — reviewed bytes can change after install`,f.rel,0,"@"+mm[1]);
     }
     for(const issue of lockfileIssues(text,base))
       add("medium","supply-chain",issue.why,f.rel,0,issue.evidence);

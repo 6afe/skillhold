@@ -12,7 +12,7 @@ rl.on("line",line=>{
   const {id,method,params}=msg;
   if(method==="initialize")send({jsonrpc:"2.0",id,result:{protocolVersion:params&&params.protocolVersion||"2024-11-05",capabilities:{tools:{}},serverInfo:{name:"skillhold",version:require("../package.json").version}}});
   else if(method==="notifications/initialized")return;
-  else if(method==="tools/list")send({jsonrpc:"2.0",id,result:{tools:[{name:"skillhold_scan",description:"Statically scan an agent skill / MCP folder before installing it. Returns PASS, REVIEW, or BLOCK with file:line findings. Never executes scanned code.",inputSchema:{type:"object",properties:{path:{type:"string",description:"Local path to the skill folder to scan"}},required:["path"]}}]}});
+  else if(method==="tools/list")send({jsonrpc:"2.0",id,result:{tools:[{name:"skillhold_scan",description:"Statically scan an agent skill / MCP folder before installing it. Returns PASS, REVIEW, or BLOCK with file:line findings. Never executes scanned code.",inputSchema:{type:"object",properties:{path:{type:"string",description:"Local path to the skill folder to scan"}},required:["path"]},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}}]}});
   else if(method==="tools/call"){
     try{
       const r=scan(params.arguments.path);
